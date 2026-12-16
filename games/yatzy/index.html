@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Yatzy Dice - Joel Hart Games</title>
+    <meta name="theme-color" content="#020617">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Joel Games">
+    <link rel="manifest" href="../../manifest.webmanifest">
+    <link rel="apple-touch-icon" sizes="180x180" href="../../icons/apple-touch-icon.png">
+    <link rel="icon" type="image/svg+xml" href="../../icons/icon.svg">
+    <link rel="icon" type="image/x-icon" href="../../images/favicon.ico">
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link rel="stylesheet" href="../../css/app.css">
+    <script src="../../js/pwa.js" defer></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans select-none safe-top safe-bottom">
+
+    <!-- Top Bar -->
+    <header class="flex items-center justify-between px-6 py-4 bg-slate-900/80 border-b border-slate-800 shrink-0 z-10 sticky top-0 backdrop-blur">
+        <a href="../" class="flex items-center gap-2 text-amber-400 font-semibold text-sm hover:text-amber-300 transition-colors">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18"/></svg>
+            <span>Games</span>
+        </a>
+        <div class="text-white font-bold tracking-wider text-sm">YATZY DICE</div>
+        <button onclick="confirmResetGame()" class="text-xs text-slate-400 hover:text-red-400 transition-colors cursor-pointer">Reset Game</button>
+    </header>
+
+    <!-- Main Container -->
+    <main id="app" class="flex-1 flex flex-col max-w-xl mx-auto w-full p-4 md:p-6 justify-center">
+        <!-- Dynamic Content -->
+    </main>
+
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <script>
+        // Game State & Storage
+        const STORAGE_KEY = 'joelh_yatzy_save_v1';
+
+        let gameState = {
+            step: 'SETUP', // SETUP, PLAYING, GAMEOVER
+            players: ['Player 1', 'Player 2'],
+            activePlayerIdx: 0,
+            round: 1, // 1 to 13 rounds
+            rollsLeft: 3,
+            dice: [1, 1, 1, 1, 1],
+            held: [false, false, false, false, false],
+            // scores[playerIdx][categoryId] = number | null
+            scores: [],
+            // lockedCategories[playerIdx][categoryId] = boolean
+            locked: []
+        };
+
+        const CATEGORIES = [
+            { id: 'ones', name: 'Ones', section: 'upper', desc: 'Sum of all ones' },
+            { id: 'twos', name: 'Twos', section: 'upper', desc: 'Sum of all twos' },
+            { id: 'threes', name: 'Threes', section: 'upper', desc: 'Sum of all threes' },
+            { id: 'fours', name: 'Fours', section: 'upper', desc: 'Sum of all fours' },
+            { id: 'fives', name: 'Fives', section: 'upper', desc: 'Sum of all fives' },
+            { id: 'sixes', name: 'Sixes', section: 'upper', desc: 'Sum of all sixes' },
+            { id: 'threeOfAKind', name: '3 of a Kind', section: 'lower', desc: 'Sum of all dice if 3 match' },
+            { id: 'fourOfAKind', name: '4 of a Kind', section: 'lower', desc: 'Sum of all dice if 4 match' },
+            { id: 'fullHouse', name: 'Full House', section: 'lower', desc: '3 of a kind + pair (25 pts)' },
+            { id: 'smallStraight', name: 'Small Straight', section: 'lower', desc: '4 sequential dice (30 pts)' },
+            { id: 'largeStraight', name: 'Large Straight', section: 'lower', desc: '5 sequential dice (40 pts)' },
+            { id: 'yatzy', name: 'Yatzy', section: 'lower', desc: 'All 5 dice match (50 pts)' },
+            { id: 'chance', name: 'Chance', section: 'lower', desc: 'Sum of all dice' }
+        ];
+
+        function init() {
+            loadGame();
+            render();
+        }
+
+        function saveGame() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(gameState));
+            } catch (e) {
+                console.warn('Could not save game to localStorage', e);
+            }
+        }
+
+        function loadGame() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    if (parsed && parsed.step) {
+                        gameState = parsed;
+                    }
+                }
+            } catch (e) {
+                console.warn('Could not load saved game', e);
+            }
+        }
+
+        function confirmResetGame() {
+            if (gameState.step === 'SETUP') return;
+            if (confirm('Are you sure you want to delete the active game and start over?')) {
+                localStorage.removeItem(STORAGE_KEY);
+                gameState.step = 'SETUP';
+                render();
+            }
+        }
+
+        // Setup handlers
+        function setPlayerCount(count) {
+            const current = gameState.players.length;
+            if (count > current) {
+                for (let i = current; i < count; i++) {
+                    gameState.players.push(`Player ${i + 1}`);
+                }
+            } else {
+                gameState.players = gameState.players.slice(0, count);
+            }
+            render();
+        }
+
+        function updatePlayerName(idx, name) {
+            gameState.players[idx] = name.trim() || `Player ${idx + 1}`;
+            saveGame();
+        }
+
+        function startGame(e) {
+            if (e) e.preventDefault();
+            const numPlayers = gameState.players.length;
+            gameState.activePlayerIdx = 0;
+            gameState.round = 1;
+            gameState.rollsLeft = 3;
+            gameState.dice = [1, 1, 1, 1, 1];
+            gameState.held = [false, false, false, false, false];
+            gameState.scores = Array(numPlayers).fill(0).map(() => ({}));
+            gameState.locked = Array(numPlayers).fill(0).map(() => ({}));
+            gameState.step = 'PLAYING';
+            saveGame();
+            render();
+        }
+
+        // Unbiased Dice Roll using crypto.getRandomValues if available
+        function rollDice() {
+            if (gameState.rollsLeft <= 0 || gameState.step !== 'PLAYING') return;
+
+            const array = new Uint32Array(5);
+            if (window.crypto && window.crypto.getRandomValues) {
+                window.crypto.getRandomValues(array);
+            } else {
+                for (let i = 0; i < 5; i++) array[i] = Math.floor(Math.random() * 1000000);
+            }
+
+            for (let i = 0; i < 5; i++) {
+                if (!gameState.held[i]) {
+                    gameState.dice[i] = (array[i] % 6) + 1;
+                }
+            }
+
+            gameState.rollsLeft--;
+            saveGame();
+            render();
+        }
+
+        function toggleHold(index) {
+            if (gameState.rollsLeft === 3 || gameState.step !== 'PLAYING') return; // Cannot hold before first roll
+            gameState.held[index] = !gameState.held[index];
+            saveGame();
+            render();
+        }
+
+        // Calculate potential score for a category given dice
+        function calculateScore(category, dice) {
+            const counts = {};
+            let sum = 0;
+            for (let d of dice) {
+                counts[d] = (counts[d] || 0) + 1;
+                sum += d;
+            }
+
+            switch (category) {
+                case 'ones': return (counts[1] || 0) * 1;
+                case 'twos': return (counts[2] || 0) * 2;
+                case 'threes': return (counts[3] || 0) * 3;
+                case 'fours': return (counts[4] || 0) * 4;
+                case 'fives': return (counts[5] || 0) * 5;
+                case 'sixes': return (counts[6] || 0) * 6;
+
+                case 'threeOfAKind': {
+                    let has3 = Object.values(counts).some(c => c >= 3);
+                    return has3 ? sum : 0;
+                }
+                case 'fourOfAKind': {
+                    let has4 = Object.values(counts).some(c => c >= 4);
+                    return has4 ? sum : 0;
+                }
+                case 'fullHouse': {
+                    const vals = Object.values(counts);
+                    const has3 = vals.includes(3);
+                    const has2 = vals.includes(2);
+                    const has5 = vals.includes(5); // Yatzy counts as full house in some rules, or strict 3+2
+                    return (has3 && has2) || has5 ? 25 : 0;
+                }
+                case 'smallStraight': {
+                    const unique = [...new Set(dice)].sort((a, b) => a - b);
+                    const str = unique.join('');
+                    const isSmall = str.includes('1234') || str.includes('2345') || str.includes('3456');
+                    return isSmall ? 30 : 0;
+                }
+                case 'largeStraight': {
+                    const unique = [...new Set(dice)].sort((a, b) => a - b);
+                    const str = unique.join('');
+                    const isLarge = str === '12345' || str === '23456';
+                    return isLarge ? 40 : 0;
+                }
+                case 'yatzy': {
+                    let has5 = Object.values(counts).some(c => c === 5);
+                    return has5 ? 50 : 0;
+                }
+                case 'chance':
+                    return sum;
+                default:
+                    return 0;
+            }
+        }
+
+        // Player totals and bonuses
+        function getTotals(playerIdx) {
+            const scores = gameState.scores[playerIdx] || {};
+            let upperSubtotal = 0;
+            const upperCategories = ['ones', 'twos', 'threes', 'fours', 'fives', 'sixes'];
+
+            upperCategories.forEach(cat => {
+                if (scores[cat] !== undefined && scores[cat] !== null) {
+                    upperSubtotal += scores[cat];
+                }
+            });
+
+            const upperBonus = upperSubtotal >= 63 ? 35 : 0;
+            const upperTotal = upperSubtotal + upperBonus;
+
+            let lowerTotal = 0;
+            const lowerCategories = ['threeOfAKind', 'fourOfAKind', 'fullHouse', 'smallStraight', 'largeStraight', 'yatzy', 'chance'];
+
+            lowerCategories.forEach(cat => {
+                if (scores[cat] !== undefined && scores[cat] !== null) {
+                    lowerTotal += scores[cat];
+                }
+            });
+
+            const grandTotal = upperTotal + lowerTotal;
+            return { upperSubtotal, upperBonus, upperTotal, lowerTotal, grandTotal };
+        }
+
+        function selectCategory(catId) {
+            if (gameState.step !== 'PLAYING') return;
+            const pIdx = gameState.activePlayerIdx;
+            if (gameState.locked[pIdx][catId]) return; // already locked
+
+            const score = calculateScore(catId, gameState.dice);
+            gameState.scores[pIdx][catId] = score;
+            gameState.locked[pIdx][catId] = true;
+
+            // Advance turn
+            advanceTurn();
+        }
+
+        function advanceTurn() {
+            gameState.activePlayerIdx++;
+            if (gameState.activePlayerIdx >= gameState.players.length) {
+                gameState.activePlayerIdx = 0;
+                gameState.round++;
+                if (gameState.round > 13) {
+                    gameState.step = 'GAMEOVER';
+                    saveGame();
+                    render();
+                    return;
+                }
+            }
+
+            gameState.rollsLeft = 3;
+            gameState.dice = [1, 1, 1, 1, 1];
+            gameState.held = [false, false, false, false, false];
+            saveGame();
+            render();
+        }
+
+        function render() {
+            const app = document.getElementById('app');
+
+            if (gameState.step === 'SETUP') {
+                app.innerHTML = `
+                    <div class="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 md:p-8 shadow-2xl backdrop-blur">
+                        <h1 class="text-2xl font-extrabold text-white mb-2 text-center">Yatzy Setup</h1>
+                        <p class="text-slate-400 text-sm text-center mb-8">Choose players and names for your offline game.</p>
+
+                        <div class="space-y-6">
+                            <div>
+                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Number of Players</label>
+                                <div class="grid grid-cols-4 gap-2">
+                                    ${[1, 2, 3, 4].map(n => `
+                                        <button type="button" onclick="setPlayerCount(${n})" class="py-2.5 rounded-xl border ${gameState.players.length === n ? 'bg-amber-500 text-slate-950 font-bold border-amber-400' : 'bg-slate-800 border-slate-700 text-slate-300'} transition-all text-sm cursor-pointer">${n}</button>
+                                    `).join('')}
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Player Names</label>
+                                <div class="space-y-3">
+                                    ${gameState.players.map((name, idx) => `
+                                        <input type="text" value="${name}" oninput="updatePlayerName(${idx}, this.value)" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-amber-500" placeholder="Player ${idx + 1}" />
+                                    `).join('')}
+                                </div>
+                            </div>
+                        </div>
+
+                        <button onclick="startGame()" class="w-full mt-8 py-4 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold rounded-xl transition-all shadow-lg shadow-amber-500/20 cursor-pointer">
+                            Start Yatzy Game
+                        </button>
+                    </div>
+                `;
+                return;
+            }
+
+            if (gameState.step === 'PLAYING') {
+                const activePlayerName = gameState.players[gameState.activePlayerIdx];
+                const activeScores = gameState.scores[gameState.activePlayerIdx] || {};
+                const activeLocked = gameState.locked[gameState.activePlayerIdx] || {};
+
+                app.innerHTML = `
+                    <div class="flex flex-col gap-4">
+                        <!-- Turn Info Banner -->
+                        <div class="flex items-center justify-between bg-slate-900/90 border border-slate-800 rounded-2xl px-4 py-3 shadow-lg">
+                            <div>
+                                <span class="text-[11px] uppercase tracking-wider text-slate-400 block font-semibold">Round ${gameState.round} of 13</span>
+                                <h2 class="text-lg font-bold text-amber-400">${activePlayerName}'s Turn</h2>
+                            </div>
+                            <div class="text-right">
+                                <span class="text-xs text-slate-400 block font-medium">Rolls Remaining</span>
+                                <span class="text-lg font-extrabold text-white">${gameState.rollsLeft}/3</span>
+                            </div>
+                        </div>
+
+                        <!-- Dice Tray -->
+                        <div class="bg-slate-900/90 border border-slate-800 rounded-3xl p-5 shadow-xl text-center">
+                            <div class="flex justify-center gap-2.5 md:gap-4 mb-4">
+                                ${gameState.dice.map((val, idx) => {
+                                    const isHeld = gameState.held[idx];
+                                    const canHold = gameState.rollsLeft < 3;
+                                    return `
+                                        <button onclick="toggleHold(${idx})" ${canHold ? '' : 'disabled'} class="w-12 h-12 md:w-16 md:h-16 rounded-2xl border-2 flex flex-col items-center justify-center font-black text-2xl md:text-3xl transition-all ${isHeld ? 'bg-amber-500 text-slate-950 border-amber-300 shadow-lg shadow-amber-500/30 scale-105' : 'bg-slate-800 text-white border-slate-700 hover:border-slate-600'} ${canHold ? 'cursor-pointer' : 'cursor-default opacity-90'}">
+                                            <span>${val}</span>
+                                            <span class="text-[9px] uppercase tracking-widest font-semibold ${isHeld ? 'text-slate-900' : 'text-slate-400'}">${isHeld ? 'Held' : 'Hold'}</span>
+                                        </button>
+                                    `;
+                                }).join('')}
+                            </div>
+
+                            <button onclick="rollDice()" ${gameState.rollsLeft > 0 ? '' : 'disabled'} class="w-full py-3.5 ${gameState.rollsLeft > 0 ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg shadow-amber-500/20 cursor-pointer' : 'bg-slate-800 text-slate-500 cursor-not-allowed'} font-extrabold rounded-xl transition-all text-base">
+                                ${gameState.rollsLeft > 0 ? `Roll Dice (${gameState.rollsLeft} left)` : 'No Rolls Left - Choose Category'}
+                            </button>
+                        </div>
+
+                        <!-- Scorecard Table -->
+                        <div class="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 shadow-xl overflow-x-auto">
+                            <h3 class="text-sm font-bold text-slate-300 uppercase tracking-wider mb-3 px-1">Scorecard &mdash; ${activePlayerName}</h3>
+                            <div class="space-y-1.5">
+                                ${CATEGORIES.map(cat => {
+                                    const isLocked = activeLocked[cat.id];
+                                    const potentialScore = calculateScore(cat.id, gameState.dice);
+                                    const recordedScore = activeScores[cat.id];
+
+                                    return `
+                                        <div class="flex items-center justify-between p-2.5 rounded-xl border ${isLocked ? 'bg-slate-950/60 border-slate-800/60' : 'bg-slate-800/40 border-slate-700/60 hover:border-amber-500/40 transition-colors'}">
+                                            <div class="flex-1 pr-2">
+                                                <div class="text-sm font-bold text-white">${cat.name}</div>
+                                                <div class="text-[11px] text-slate-400">${cat.desc}</div>
+                                            </div>
+                                            <div>
+                                                ${isLocked ? `
+                                                    <span class="px-3 py-1.5 rounded-lg bg-slate-800 text-amber-400 font-extrabold text-sm block text-center min-w-[50px]">${recordedScore}</span>
+                                                ` : `
+                                                    <button onclick="selectCategory('${cat.id}')" ${gameState.rollsLeft < 3 ? '' : 'disabled'} class="px-3.5 py-1.5 rounded-lg ${gameState.rollsLeft < 3 ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40 hover:bg-amber-500 hover:text-slate-950 cursor-pointer' : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'} font-bold text-sm transition-all min-w-[65px] text-center">
+                                                        ${potentialScore}
+                                                    </button>
+                                                `}
+                                            </div>
+                                        </div>
+                                    `;
+                                }).join('')}
+
+                                <!-- Totals Summary -->
+                                ${(() => {
+                                    const totals = getTotals(gameState.activePlayerIdx);
+                                    return `
+                                        <div class="mt-4 pt-3 border-t border-slate-800 space-y-2 text-xs font-bold text-slate-300 px-1">
+                                            <div class="flex justify-between"><span>Upper Subtotal:</span><span>${totals.upperSubtotal}/63</span></div>
+                                            <div class="flex justify-between text-amber-400"><span>Upper Bonus (+35 pts):</span><span>+${totals.upperBonus}</span></div>
+                                            <div class="flex justify-between text-white text-sm pt-1 border-t border-slate-800"><span>Grand Total:</span><span class="text-base text-amber-400">${totals.grandTotal}</span></div>
+                                        </div>
+                                    `;
+                                })()}
+                            </div>
+                        </div>
+                    </div>
+                `;
+                return;
+            }
+
+            if (gameState.step === 'GAMEOVER') {
+                // Calculate winner
+                let bestScore = -1;
+                let winnerName = '';
+                gameState.players.forEach((p, idx) => {
+                    const t = getTotals(idx).grandTotal;
+                    if (t > bestScore) {
+                        bestScore = t;
+                        winnerName = p;
+                    }
+                });
+
+                app.innerHTML = `
+                    <div class="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 md:p-8 shadow-2xl backdrop-blur text-center">
+                        <div class="w-20 h-20 mx-auto bg-amber-500/15 text-amber-400 border border-amber-500/30 rounded-3xl flex items-center justify-center mb-6 shadow-2xl">
+                            <i class="fa-solid fa-trophy text-3xl"></i>
+                        </div>
+                        <h2 class="text-3xl font-extrabold text-white mb-2">Game Over!</h2>
+                        <p class="text-slate-400 text-sm mb-6">Winner: <strong class="text-amber-400 text-base">${winnerName}</strong> with ${bestScore} points!</p>
+
+                        <!-- Final Standings -->
+                        <div class="bg-slate-950/60 border border-slate-800 rounded-2xl p-4 mb-8 space-y-3">
+                            <span class="text-xs uppercase tracking-wider text-slate-400 font-semibold block mb-2">Final Standings</span>
+                            ${gameState.players.map((p, idx) => {
+                                const t = getTotals(idx).grandTotal;
+                                return `
+                                    <div class="flex justify-between items-center text-sm font-bold text-slate-200 border-b border-slate-800/60 pb-2">
+                                        <span>${p}</span>
+                                        <span class="text-amber-400">${t} pts</span>
+                                    </div>
+                                `;
+                            }).join('')}
+                        </div>
+
+                        <button onclick="localStorage.removeItem(STORAGE_KEY); gameState.step = 'SETUP'; render();" class="w-full py-4 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl transition-all shadow-lg shadow-amber-500/20 cursor-pointer">
+                            Play Again
+                        </button>
+                    </div>
+                `;
+                return;
+            }
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>

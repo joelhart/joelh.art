@@ -15,6 +15,7 @@
     <link rel="icon" type="image/x-icon" href="/images/favicon.ico">
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <link rel="stylesheet" href="/css/app.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="/js/pwa.js" defer></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans selection:bg-amber-500 selection:text-slate-950">
@@ -48,6 +49,7 @@
 
         <!-- Games Grid -->
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <!-- Dual Battleship -->
             <a href="/games/battleship/" class="group bg-slate-900/80 border border-slate-800 hover:border-amber-500/50 rounded-2xl p-6 shadow-xl transition-all flex flex-col justify-between">
                 <div>
                     <div class="w-12 h-12 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
@@ -56,6 +58,57 @@
                     <h2 class="text-xl font-semibold text-white mb-2 group-hover:text-amber-400 transition-colors">Dual Battleship</h2>
                     <p class="text-slate-400 text-sm mb-6">
                         Two-player local battle game designed for same-device play. Set up your ships and take turns firing!
+                    </p>
+                </div>
+                <div class="flex items-center gap-2 text-amber-400 text-sm font-medium">
+                    <span>Play Game</span>
+                    <svg class="w-3.5 h-3.5 shrink-0 group-hover:translate-x-1 transition-transform" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3"/></svg>
+                </div>
+            </a>
+
+            <!-- Arcade Coin Pusher -->
+            <a href="/games/coinpusher/" class="group bg-slate-900/80 border border-slate-800 hover:border-amber-500/50 rounded-2xl p-6 shadow-xl transition-all flex flex-col justify-between">
+                <div>
+                    <div class="w-12 h-12 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
+                        <i class="fa-solid fa-coins text-2xl"></i>
+                    </div>
+                    <h2 class="text-xl font-semibold text-white mb-2 group-hover:text-amber-400 transition-colors">Arcade Coin Pusher</h2>
+                    <p class="text-slate-400 text-sm mb-6">
+                        Drop coins onto the moving pusher tray, stack them up, and push prizes off the ledge to score big!
+                    </p>
+                </div>
+                <div class="flex items-center gap-2 text-amber-400 text-sm font-medium">
+                    <span>Play Game</span>
+                    <svg class="w-3.5 h-3.5 shrink-0 group-hover:translate-x-1 transition-transform" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3"/></svg>
+                </div>
+            </a>
+
+            <!-- Mastermind Codebreaker -->
+            <a href="/games/mastermind/" class="group bg-slate-900/80 border border-slate-800 hover:border-amber-500/50 rounded-2xl p-6 shadow-xl transition-all flex flex-col justify-between">
+                <div>
+                    <div class="w-12 h-12 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
+                        <i class="fa-solid fa-key text-xl"></i>
+                    </div>
+                    <h2 class="text-xl font-semibold text-white mb-2 group-hover:text-amber-400 transition-colors">Mastermind Codebreaker</h2>
+                    <p class="text-slate-400 text-sm mb-6">
+                        Test your logic! Guess the secret color or number code with exact and close match hints. Play solo or pass-and-play.
+                    </p>
+                </div>
+                <div class="flex items-center gap-2 text-amber-400 text-sm font-medium">
+                    <span>Play Game</span>
+                    <svg class="w-3.5 h-3.5 shrink-0 group-hover:translate-x-1 transition-transform" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3"/></svg>
+                </div>
+            </a>
+
+            <!-- Yatzy Dice -->
+            <a href="/games/yatzy/" class="group bg-slate-900/80 border border-slate-800 hover:border-amber-500/50 rounded-2xl p-6 shadow-xl transition-all flex flex-col justify-between">
+                <div>
+                    <div class="w-12 h-12 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
+                        <i class="fa-solid fa-dice text-xl"></i>
+                    </div>
+                    <h2 class="text-xl font-semibold text-white mb-2 group-hover:text-amber-400 transition-colors">Yatzy Dice</h2>
+                    <p class="text-slate-400 text-sm mb-6">
+                        Classic 13-category dice game with upper bonuses, multi-player pass-and-play, and automatic local save/restore.
                     </p>
                 </div>
                 <div class="flex items-center gap-2 text-amber-400 text-sm font-medium">

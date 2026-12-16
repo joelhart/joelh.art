@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Arcade Coin Pusher - Joel Hart Games</title>
+    <meta name="theme-color" content="#020617">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Joel Games">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+    <link rel="icon" type="image/x-icon" href="../../images/favicon.ico">
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link rel="stylesheet" href="/css/app.css">
+    <script src="/js/pwa.js" defer></script>
+    <style>
+        body { touch-action: none; }
+        canvas { touch-action: none; }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 h-screen flex flex-col font-sans select-none overflow-hidden safe-top safe-bottom">
+
+    <!-- Top Bar -->
+    <header class="flex items-center justify-between px-4 py-2.5 bg-slate-900/80 border-b border-slate-800 shrink-0 z-10">
+        <a href="/games/" class="flex items-center gap-2 text-amber-400 font-semibold text-sm hover:text-amber-300 transition-colors">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18"/></svg>
+            <span>Games</span>
+        </a>
+        <div class="flex items-center gap-4 text-xs font-bold">
+            <div class="flex items-center gap-1.5 px-3 py-1 bg-amber-500/10 text-amber-400 rounded-full border border-amber-500/20">
+                <i class="fa-solid fa-coins"></i>
+                <span id="ui-coins">50</span> Coins
+            </div>
+            <div class="flex items-center gap-1.5 px-3 py-1 bg-blue-500/10 text-blue-400 rounded-full border border-blue-500/20">
+                <i class="fa-solid fa-star"></i>
+                <span id="ui-score">0</span> Score
+            </div>
+        </div>
+    </header>
+
+    <!-- Game Canvas Area -->
+    <main class="flex-1 relative flex flex-col items-center justify-center bg-slate-950 overflow-hidden">
+        <canvas id="pusherCanvas" class="w-full h-full block bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900 shadow-2xl"></canvas>
+
+        <!-- Prize Shelf Notification Toast -->
+        <div id="toast" class="absolute top-4 left-1/2 -translate-x-1/2 pointer-events-none opacity-0 transition-all duration-300 bg-amber-500 text-slate-950 font-bold px-4 py-2 rounded-2xl shadow-xl shadow-amber-500/30 flex items-center gap-2 text-sm z-20">
+            <i class="fa-solid fa-trophy"></i>
+            <span id="toast-text">Prize Collected!</span>
+        </div>
+    </main>
+
+    <!-- Controls Bottom Bar -->
+    <footer class="bg-slate-900/90 border-t border-slate-800 p-4 shrink-0 z-10 flex flex-col gap-3 max-w-lg mx-auto w-full">
+        <div class="flex items-center justify-between gap-4">
+            <button onclick="moveDropper(-1)" class="w-12 h-12 bg-slate-800 hover:bg-slate-700 active:bg-amber-500 active:text-slate-950 text-slate-200 rounded-2xl font-bold flex items-center justify-center text-lg transition-colors shadow">
+                <i class="fa-solid fa-chevron-left"></i>
+            </button>
+            <button onclick="dropCoin()" class="flex-1 h-14 bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-extrabold rounded-2xl flex items-center justify-center gap-2 text-lg transition-all shadow-lg shadow-amber-500/25">
+                <i class="fa-solid fa-circle-down text-xl"></i>
+                <span>DROP COIN</span>
+            </button>
+            <button onclick="moveDropper(1)" class="w-12 h-12 bg-slate-800 hover:bg-slate-700 active:bg-amber-500 active:text-slate-950 text-slate-200 rounded-2xl font-bold flex items-center justify-center text-lg transition-colors shadow">
+                <i class="fa-solid fa-chevron-right"></i>
+            </button>
+        </div>
+        <div class="flex items-center justify-between text-[11px] text-slate-400 px-1 font-medium">
+            <span>Prizes Collected: <strong id="ui-prizes" class="text-amber-400">0</strong></span>
+            <span>Auto Coin Regen: <strong id="ui-regen" class="text-slate-200">3s</strong></span>
+        </div>
+    </footer>
+
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <script>
+        const canvas = document.getElementById('pusherCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+        function resize() {
+            width = canvas.width = canvas.parentElement.clientWidth;
+            height = canvas.height = canvas.parentElement.clientHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // Game state
+        let coinsCount = 50;
+        let score = 0;
+        let prizesCollected = 0;
+        let regenTimer = 3.0;
+
+        let dropperX = width / 2;
+        let dropperDir = 1;
+
+        const COIN_RADIUS = 16;
+        const PRIZE_RADIUS = 20;
+
+        // Pusher plate physics
+        let pusherZ = 0; // oscillation position
+        let pusherSpeed = 0.02;
+
+        let coins = [];
+        let prizes = [];
+        let particles = [];
+
+        // Initialize starting pile of coins on the playfield
+        function initField() {
+            coins = [];
+            prizes = [];
+            // Seed initial coins
+            for (let i = 0; i < 25; i++) {
+                coins.push({
+                    x: width * 0.2 + Math.random() * (width * 0.6),
+                    y: height * 0.35 + Math.random() * (height * 0.3),
+                    vx: (Math.random() - 0.5) * 0.5,
+                    vy: (Math.random() - 0.5) * 0.5,
+                    type: 'coin',
+                    color: '#f59e0b',
+                    edge: '#d97706'
+                });
+            }
+            // Seed initial prizes
+            const prizeTypes = [
+                { name: 'Gold Bar', pts: 100, color: '#fbbf24', shape: 'bar' },
+                { name: 'Diamond Gem', pts: 250, color: '#38bdf8', shape: 'gem' },
+                { name: 'Mystery Box', pts: 500, color: '#ec4899', shape: 'box' }
+            ];
+            for (let i = 0; i < 3; i++) {
+                const pt = prizeTypes[i % prizeTypes.length];
+                prizes.push({
+                    x: width * 0.3 + Math.random() * (width * 0.4),
+                    y: height * 0.4 + Math.random() * (height * 0.2),
+                    vx: 0,
+                    vy: 0,
+                    name: pt.name,
+                    pts: pt.pts,
+                    color: pt.color,
+                    shape: pt.shape
+                });
+            }
+        }
+        initField();
+
+        function moveDropper(dir) {
+            dropperX += dir * 40;
+            dropperX = Math.max(width * 0.2, Math.min(width * 0.8, dropperX));
+        }
+
+        function dropCoin() {
+            if (coinsCount <= 0) {
+                showToast('Out of coins! Wait for regen.');
+                return;
+            }
+            coinsCount--;
+            updateUI();
+
+            coins.push({
+                x: dropperX + (Math.random() - 0.5) * 10,
+                y: height * 0.15,
+                vx: (Math.random() - 0.5) * 1,
+                vy: 2,
+                type: 'coin',
+                color: '#fbbf24',
+                edge: '#d97706'
+            });
+
+            // Chance to drop a prize
+            if (Math.random() < 0.15) {
+                const prizeTypes = [
+                    { name: 'Gold Bar', pts: 100, color: '#fbbf24', shape: 'bar' },
+                    { name: 'Diamond Gem', pts: 250, color: '#38bdf8', shape: 'gem' },
+                    { name: 'Ruby', pts: 300, color: '#ef4444', shape: 'gem' }
+                ];
+                const pt = prizeTypes[Math.floor(Math.random() * prizeTypes.length)];
+                prizes.push({
+                    x: dropperX + (Math.random() - 0.5) * 10,
+                    y: height * 0.15,
+                    vx: (Math.random() - 0.5) * 1,
+                    vy: 2,
+                    name: pt.name,
+                    pts: pt.pts,
+                    color: pt.color,
+                    shape: pt.shape
+                });
+            }
+        }
+
+        function showToast(text) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-text').innerText = text;
+            toast.style.opacity = '1';
+            toast.style.transform = 'translate(-50%, -10px)';
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translate(-50%, 0)';
+            }, 2000);
+        }
+
+        function updateUI() {
+            document.getElementById('ui-coins').innerText = coinsCount;
+            document.getElementById('ui-score').innerText = score;
+            document.getElementById('ui-prizes').innerText = prizesCollected;
+            document.getElementById('ui-regen').innerText = Math.ceil(regenTimer) + 's';
+        }
+
+        let lastTime = performance.now();
+        function gameLoop(now) {
+            const dt = (now - lastTime) / 1000;
+            lastTime = now;
+
+            // Regen coins
+            if (coinsCount < 50) {
+                regenTimer -= dt;
+                if (regenTimer <= 0) {
+                    coinsCount++;
+                    regenTimer = 3.0;
+                }
+            } else {
+                regenTimer = 3.0;
+            }
+            updateUI();
+
+            // Pusher oscillation
+            pusherZ += pusherSpeed;
+            const pusherY = height * 0.38 + Math.sin(pusherZ) * 45; // moves back and forth vertically on the playfield
+
+            // Move dropper automatically back and forth if idle
+            dropperX += dropperDir * 1.5;
+            if (dropperX < width * 0.25 || dropperX > width * 0.75) {
+                dropperDir *= -1;
+            }
+
+            // Physics update for coins
+            const playAreaTop = height * 0.3;
+            const dropLedgeY = height * 0.75; // Front ledge where coins fall off to player
+
+            // Update coins
+            for (let i = coins.length - 1; i >= 0; i--) {
+                let c = coins[i];
+                c.x += c.vx;
+                c.y += c.vy;
+                c.vx *= 0.95;
+                c.vy *= 0.95;
+
+                // Pusher collision: if coin is under the pusher plate
+                if (c.y > pusherY && c.y < pusherY + 30 && c.x > width * 0.2 && c.x < width * 0.8) {
+                    // Push forward (downwards toward ledge)
+                    c.vy += 0.8;
+                }
+
+                // Wall bounds
+                if (c.x < width * 0.2) { c.x = width * 0.2; c.vx *= -0.5; }
+                if (c.x > width * 0.8) { c.x = width * 0.8; c.vx *= -0.5; }
+
+                // Check if fell off front ledge (win!)
+                if (c.y > dropLedgeY) {
+                    score += 10;
+                    coinsCount += 2; // reward coins
+                    // Spawn particle
+                    spawnParticles(c.x, dropLedgeY, '#fbbf24', '+10');
+                    coins.splice(i, 1);
+                    continue;
+                }
+            }
+
+            // Update prizes
+            for (let i = prizes.length - 1; i >= 0; i--) {
+                let p = prizes[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.vx *= 0.95;
+                p.vy *= 0.95;
+
+                if (p.y > pusherY && p.y < pusherY + 30 && p.x > width * 0.2 && p.x < width * 0.8) {
+                    p.vy += 0.8;
+                }
+
+                if (p.x < width * 0.2) { p.x = width * 0.2; p.vx *= -0.5; }
+                if (p.x > width * 0.8) { p.x = width * 0.8; p.vx *= -0.5; }
+
+                if (p.y > dropLedgeY) {
+                    score += p.pts;
+                    prizesCollected++;
+                    coinsCount += 10;
+                    showToast(`WON PRIZE: ${p.name} (+${p.pts} pts)!`);
+                    spawnParticles(p.x, dropLedgeY, p.color, `+${p.pts}`);
+                    prizes.splice(i, 1);
+                    continue;
+                }
+            }
+
+            // Coin-to-coin collision (simple separation)
+            for (let i = 0; i < coins.length; i++) {
+                for (let j = i + 1; j < coins.length; j++) {
+                    let c1 = coins[i];
+                    let c2 = coins[j];
+                    let dx = c2.x - c1.x;
+                    let dy = c2.y - c1.y;
+                    let dist = Math.hypot(dx, dy);
+                    let minDist = COIN_RADIUS * 1.6;
+                    if (dist < minDist && dist > 0) {
+                        let overlap = (minDist - dist) * 0.5;
+                        let nx = dx / dist;
+                        let ny = dy / dist;
+                        c1.x -= nx * overlap;
+                        c1.y -= ny * overlap;
+                        c2.x += nx * overlap;
+                        c2.y += ny * overlap;
+                    }
+                }
+            }
+
+            // Update particles
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let pt = particles[i];
+                pt.x += pt.vx;
+                pt.y += pt.vy;
+                pt.alpha -= 0.02;
+                if (pt.alpha <= 0) particles.splice(i, 1);
+            }
+
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        function spawnParticles(x, y, color, text) {
+            particles.push({ x, y, vx: (Math.random() - 0.5) * 2, vy: -2 - Math.random() * 2, alpha: 1, color, text });
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, width, height);
+
+            // Draw cabinet backdrop perspective
+            ctx.fillStyle = '#090d16';
+            ctx.beginPath();
+            ctx.moveTo(width * 0.15, height * 0.2);
+            ctx.lineTo(width * 0.85, height * 0.2);
+            ctx.lineTo(width * 0.95, height * 0.85);
+            ctx.lineTo(width * 0.05, height * 0.85);
+            ctx.closePath();
+            ctx.fill();
+
+            // Draw playfield grid lines / bevels
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // Draw Drop Slot at top
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(width * 0.2, height * 0.13, width * 0.6, 16);
+            ctx.fillStyle = '#f59e0b';
+            ctx.beginPath();
+            ctx.arc(dropperX, height * 0.15, 10, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Draw Pusher Plate
+            const pusherY = height * 0.38 + Math.sin(pusherZ) * 45;
+            ctx.fillStyle = '#334155';
+            ctx.fillRect(width * 0.2, pusherY, width * 0.6, 24);
+            ctx.fillStyle = '#64748b';
+            ctx.fillRect(width * 0.2, pusherY, width * 0.6, 6);
+
+            // Draw Front Drop Ledge (Winning chute)
+            const dropLedgeY = height * 0.75;
+            ctx.fillStyle = '#020617';
+            ctx.fillRect(width * 0.05, dropLedgeY, width * 0.9, height * 0.15);
+            ctx.strokeStyle = '#f59e0b';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(width * 0.05, dropLedgeY);
+            ctx.lineTo(width * 0.95, dropLedgeY);
+            ctx.stroke();
+
+            // Draw Coins
+            for (let c of coins) {
+                ctx.save();
+                ctx.translate(c.x, c.y);
+                ctx.fillStyle = c.color;
+                ctx.beginPath();
+                ctx.arc(0, 0, COIN_RADIUS, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = c.edge;
+                ctx.lineWidth = 3;
+                ctx.stroke();
+                // Inner rim
+                ctx.fillStyle = '#fde047';
+                ctx.beginPath();
+                ctx.arc(0, 0, COIN_RADIUS * 0.6, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            // Draw Prizes
+            for (let p of prizes) {
+                ctx.save();
+                ctx.translate(p.x, p.y);
+                ctx.fillStyle = p.color;
+                ctx.shadowColor = p.color;
+                ctx.shadowBlur = 12;
+                if (p.shape === 'bar') {
+                    ctx.fillRect(-20, -12, 40, 24);
+                    ctx.strokeStyle = '#fff';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(-20, -12, 40, 24);
+                } else {
+                    // Gem
+                    ctx.beginPath();
+                    ctx.moveTo(0, -18);
+                    ctx.lineTo(16, -6);
+                    ctx.lineTo(12, 16);
+                    ctx.lineTo(-12, 16);
+                    ctx.lineTo(-16, -6);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.strokeStyle = '#fff';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                }
+                ctx.restore();
+            }
+
+            // Draw floating text particles
+            for (let pt of particles) {
+                ctx.save();
+                ctx.globalAlpha = pt.alpha;
+                ctx.fillStyle = pt.color;
+                ctx.font = 'bold 16px sans-serif';
+                ctx.fillText(pt.text, pt.x - 15, pt.y);
+                ctx.restore();
+            }
+        }
+
+        // Tap/click on canvas to drop coin at touch position
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const clickX = e.clientX - rect.left;
+            dropperX = Math.max(width * 0.25, Math.min(width * 0.75, clickX));
+            dropCoin();
+        });
+
+        canvas.addEventListener('touchstart', (e) => {
+            const touch = e.touches[0];
+            const rect = canvas.getBoundingClientRect();
+            const clickX = touch.clientX - rect.left;
+            dropperX = Math.max(width * 0.25, Math.min(width * 0.75, clickX));
+            dropCoin();
+            e.preventDefault();
+        }, { passive: false });
+
+        requestAnimationFrame(gameLoop);
+    </script>
+</body>
+</html>

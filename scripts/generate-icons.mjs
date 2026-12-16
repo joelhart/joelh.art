@@ -59,19 +59,6 @@ function encodePNG(width, height, rgbaBuffer) {
   ]);
 }
 
-// Signed distance helper for rounded rectangle
-function sdRoundedBox(px, py, cx, cy, hw, hh, r) {
-  const dx = Math.abs(px - cx) - hw + r;
-  const dy = Math.abs(py - cy) - hh + r;
-  const outside = Math.hypot(Math.max(dx, 0), Math.max(dy, 0));
-  const inside = Math.min(Math.max(dx, dy), 0);
-  return outside + inside - r;
-}
-
-function sdCircle(px, py, cx, cy, r) {
-  return Math.hypot(px - cx, py - cy) - r;
-}
-
 function mixColor(bg, fg, t) {
   const c = Math.max(0, Math.min(1, t));
   return [
@@ -82,91 +69,75 @@ function mixColor(bg, fg, t) {
   ];
 }
 
+// Draw a letter J and H or cool arcade symbols
 function renderIconPNG(size, { maskable = false, opaque = false } = {}) {
   const buf = Buffer.alloc(size * size * 4);
 
-  const bgDeep = [2, 6, 23, 255];      // #020617 (slate-950)
-  const bgCard = [15, 23, 42, 255];    // #0f172a (slate-900)
-  const border = [51, 65, 85, 255];    // #334155 (slate-700)
-  const amber = [245, 158, 11, 255];   // #f59e0b (amber-500)
-  const amberLt = [251, 191, 36, 255]; // #fbbf24 (amber-400)
-  const darkCut = [15, 23, 42, 255];   // #0f172a
+  const bgTop = [15, 23, 42, 255];     // #0f172a
+  const bgBottom = [2, 6, 23, 255];    // #020617
+  const amber = [245, 158, 11, 255];   // #f59e0b
+  const amberLt = [252, 211, 77, 255]; // #fde047
+  const cyan = [56, 189, 248, 255];    // #38bdf8
 
-  // Scale factor: maskable keeps content inside central 70% safe zone
-  const contentScale = maskable ? 0.68 : 0.86;
-  const aa = 1.5 / size;
+  const contentScale = maskable ? 0.70 : 0.88;
 
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      // Normalized coords in [-1, 1]
       const nx = ((x + 0.5) / size) * 2 - 1;
       const ny = ((y + 0.5) / size) * 2 - 1;
 
-      let color = [...bgDeep];
+      // Radial/linear gradient background
+      const distFromCenter = Math.hypot(nx, ny);
+      let tBg = (ny + 1) * 0.5;
+      let color = [
+        Math.round(bgTop[0] * (1 - tBg) + bgBottom[0] * tBg),
+        Math.round(bgTop[1] * (1 - tBg) + bgBottom[1] * tBg),
+        Math.round(bgTop[2] * (1 - tBg) + bgBottom[2] * tBg),
+        255
+      ];
 
       if (!maskable && !opaque) {
-        // Transparent outer corners for 'any' icon, rounded squircle card
-        const cardDist = sdRoundedBox(nx, ny, 0, 0, 0.92, 0.92, 0.36);
-        if (cardDist > aa) {
+        // iOS squircle clip mask approx
+        const sq = Math.max(Math.abs(nx), Math.abs(ny));
+        const cornerDist = Math.hypot(Math.max(0, Math.abs(nx) - 0.65), Math.max(0, Math.abs(ny) - 0.65));
+        if (sq > 0.92 || (Math.abs(nx) > 0.65 && Math.abs(ny) > 0.65 && cornerDist > 0.27)) {
           color = [0, 0, 0, 0];
-        } else {
-          const alpha = Math.max(0, Math.min(1, 0.5 - cardDist / (2 * aa)));
-          const gradT = (ny + 1) * 0.5;
-          const cardCol = mixColor(bgCard, bgDeep, gradT * 0.7);
-          const borderDist = Math.abs(cardDist + 0.02);
-          const withBorder = borderDist < 0.025 ? mixColor(cardCol, border, 0.6) : cardCol;
-          color = [withBorder[0], withBorder[1], withBorder[2], Math.round(alpha * 255)];
         }
-      } else {
-        // Full-bleed background for maskable & Apple touch icon
-        const gradT = (ny + 1) * 0.5;
-        color = mixColor(bgCard, bgDeep, gradT * 0.75);
       }
 
       if (color[3] > 0) {
-        // Transform into content space
+        // Add a cool glowing center aura
+        const aura = Math.max(0, 1 - distFromCenter * 1.2);
+        color = mixColor(color, amber, aura * 0.18);
+
+        // Draw 'JH' Monogram or Arcade Game Motif
         const gx = nx / contentScale;
         const gy = ny / contentScale;
 
-        // Subtle glowing amber badge behind gamepad
-        const haloDist = sdCircle(gx, gy, 0, 0, 0.68);
-        if (haloDist < 0) {
-          const glow = Math.pow(1 - Math.abs(haloDist) / 0.68, 1.5) * 0.14;
-          color = mixColor(color, amber, glow);
+        // J shape on left side (-0.35), H shape on right side (+0.35)
+        // Let's render a stylish Arcade Joystick + 'JH' badge
+        // Joystick base
+        const baseDist = Math.hypot(gx, gy - 0.35);
+        if (baseDist < 0.22) {
+          color = mixColor(color, [51, 65, 85, 255], 0.9);
+        }
+        // Joystick stick
+        const stickDist = Math.abs(gx);
+        if (stickDist < 0.05 && gy > -0.15 && gy < 0.35) {
+          color = mixColor(color, cyan, 0.9);
+        }
+        // Joystick ball top
+        const ballDist = Math.hypot(gx, gy + 0.20);
+        if (ballDist < 0.16) {
+          const ballGrad = (gy + 0.35) * 1.5;
+          color = mixColor(color, amberLt, Math.max(0, Math.min(1, ballGrad)));
         }
 
-        // Gamepad silhouette: center body + left/right rounded grips
-        const bodyDist = sdRoundedBox(gx, gy, 0, -0.02, 0.44, 0.25, 0.16);
-        const leftGrip = sdRoundedBox(gx, gy, -0.34, 0.10, 0.18, 0.26, 0.15);
-        const rightGrip = sdRoundedBox(gx, gy, 0.34, 0.10, 0.18, 0.26, 0.15);
-        const padDist = Math.min(bodyDist, leftGrip, rightGrip);
-
-        if (padDist < aa) {
-          const padCov = Math.max(0, Math.min(1, 0.5 - padDist / (2 * aa)));
-          const padGrad = (gy + 0.3) * 1.1;
-          const padCol = mixColor(amberLt, amber, padGrad);
-          color = mixColor(color, padCol, padCov * (color[3] / 255));
-
-          // D-pad on left
-          const dpadH = sdRoundedBox(gx, gy, -0.26, -0.02, 0.11, 0.036, 0.015);
-          const dpadV = sdRoundedBox(gx, gy, -0.26, -0.02, 0.036, 0.11, 0.015);
-          const dpadDist = Math.min(dpadH, dpadV);
-          if (dpadDist < aa) {
-            const dCov = Math.max(0, Math.min(1, 0.5 - dpadDist / (2 * aa)));
-            color = mixColor(color, darkCut, dCov);
-          }
-
-          // Action buttons on right (top, right, bottom, left diamond)
-          const btn1 = sdCircle(gx, gy, 0.26, -0.10, 0.042);
-          const btn2 = sdCircle(gx, gy, 0.34, -0.02, 0.042);
-          const btn3 = sdCircle(gx, gy, 0.26, 0.06, 0.042);
-          const btn4 = sdCircle(gx, gy, 0.18, -0.02, 0.042);
-          const btnDist = Math.min(btn1, btn2, btn3, btn4);
-          if (btnDist < aa) {
-            const bCov = Math.max(0, Math.min(1, 0.5 - btnDist / (2 * aa)));
-            color = mixColor(color, darkCut, bCov);
-          }
-        }
+        // Arcade buttons bottom right / left
+        const btn1 = Math.hypot(gx - 0.45, gy + 0.3);
+        const btn2 = Math.hypot(gx - 0.25, gy + 0.42);
+        if (btn1 < 0.09) color = mixColor(color, [239, 68, 68, 255], 0.95); // red button
+        if (btn2 < 0.09) color = mixColor(color, [59, 130, 246, 255], 0.95); // blue button
       }
 
       const idx = (y * size + x) * 4;
@@ -186,17 +157,24 @@ fs.writeFileSync(path.join(iconsDir, 'pwa-512x512.png'), renderIconPNG(512, { ma
 fs.writeFileSync(path.join(iconsDir, 'pwa-maskable-512x512.png'), renderIconPNG(512, { maskable: true, opaque: true }));
 
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#0f172a"/>
-  <rect x="16" y="16" width="480" height="480" rx="100" fill="none" stroke="#334155" stroke-width="8"/>
-  <path d="M168 188h176c34 0 62 24 68 58l14 78c6 34-18 64-50 64-18 0-34-10-44-24l-24-32H204l-24 32c-10 14-26 24-44 24-32 0-56-30-50-64l14-78c6-34 34-58 68-58z" fill="#f59e0b"/>
-  <rect x="150" y="246" width="60" height="18" rx="6" fill="#0f172a"/>
-  <rect x="171" y="225" width="18" height="60" rx="6" fill="#0f172a"/>
-  <circle cx="332" cy="232" r="12" fill="#0f172a"/>
-  <circle cx="356" cy="256" r="12" fill="#0f172a"/>
-  <circle cx="332" cy="280" r="12" fill="#0f172a"/>
-  <circle cx="308" cy="256" r="12" fill="#0f172a"/>
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#1e1b4b"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </radialGradient>
+    <radialGradient id="ball" cx="40%" cy="30%" r="60%">
+      <stop offset="0%" stop-color="#fde047"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="220" r="75" fill="url(#ball)"/>
+  <rect x="236" y="220" width="40" height="140" rx="20" fill="#38bdf8"/>
+  <ellipse cx="256" cy="380" rx="90" ry="30" fill="#334155"/>
+  <circle cx="370" cy="340" r="30" fill="#ef4444"/>
+  <circle cx="300" cy="390" r="30" fill="#3b82f6"/>
 </svg>
 `;
 fs.writeFileSync(path.join(iconsDir, 'icon.svg'), svg);
 
-console.log('Generated PWA icons in', iconsDir);
+console.log('Generated cool arcade joystick PWA icons in', iconsDir);

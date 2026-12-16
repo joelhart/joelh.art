@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Mastermind Codebreaker - Joel Hart Games</title>
+    <meta name="theme-color" content="#020617">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Joel Games">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+    <link rel="icon" type="image/x-icon" href="../../images/favicon.ico">
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link rel="stylesheet" href="/css/app.css">
+    <script src="/js/pwa.js" defer></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans select-none safe-top safe-bottom">
+
+    <!-- Top Bar -->
+    <header class="flex items-center justify-between px-6 py-4 bg-slate-900/80 border-b border-slate-800 shrink-0 z-10 sticky top-0 backdrop-blur">
+        <a href="/games/" class="flex items-center gap-2 text-amber-400 font-semibold text-sm hover:text-amber-300 transition-colors">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18"/></svg>
+            <span>Games</span>
+        </a>
+        <div class="text-white font-bold tracking-wider text-sm">MASTERMIND</div>
+        <div id="game-controls-top"></div>
+    </header>
+
+    <!-- Main Container -->
+    <main id="app" class="flex-1 flex flex-col max-w-xl mx-auto w-full p-4 md:p-6 justify-center">
+        <!-- Rendered dynamically by JS -->
+    </main>
+
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <script>
+        // Game Configuration & State
+        const COLOR_PALETTE = [
+            { id: 'red', bg: 'bg-red-500', border: 'border-red-400', label: 'R' },
+            { id: 'blue', bg: 'bg-blue-500', border: 'border-blue-400', label: 'B' },
+            { id: 'green', bg: 'bg-emerald-500', border: 'border-emerald-400', label: 'G' },
+            { id: 'yellow', bg: 'bg-amber-400', border: 'border-amber-300', label: 'Y' },
+            { id: 'purple', bg: 'bg-purple-500', border: 'border-purple-400', label: 'P' },
+            { id: 'orange', bg: 'bg-orange-500', border: 'border-orange-400', label: 'O' }
+        ];
+
+        const NUMBER_PALETTE = [
+            { id: '1', bg: 'bg-slate-700', border: 'bg-slate-600', label: '1' },
+            { id: '2', bg: 'bg-slate-700', border: 'bg-slate-600', label: '2' },
+            { id: '3', bg: 'bg-slate-700', border: 'bg-slate-600', label: '3' },
+            { id: '4', bg: 'bg-slate-700', border: 'bg-slate-600', label: '4' },
+            { id: '5', bg: 'bg-slate-700', border: 'bg-slate-600', label: '5' },
+            { id: '6', bg: 'bg-slate-700', border: 'bg-slate-600', label: '6' }
+        ];
+
+        let config = {
+            mode: 'solo', // 'solo' or 'twoplayers'
+            type: 'colors', // 'colors' or 'numbers'
+            codeLength: 4, // 3, 4, 5, 6
+            allowDuplicates: false
+        };
+
+        let gameState = {
+            step: 'SETTINGS', // SETTINGS, P1_SETUP, PLAYING, GAMEOVER
+            secretCode: [],
+            guesses: [], // Array of { guess: [], exact: 0, partial: 0 }
+            currentGuess: [],
+            message: ''
+        };
+
+        function initApp() {
+            render();
+        }
+
+        function setConfig(key, value) {
+            config[key] = value;
+            render();
+        }
+
+        function startSetup() {
+            if (config.mode === 'twoplayers') {
+                gameState.step = 'P1_SETUP';
+                gameState.currentGuess = Array(config.codeLength).fill(null);
+            } else {
+                generateSecretCode();
+                gameState.step = 'PLAYING';
+                gameState.guesses = [];
+                gameState.currentGuess = Array(config.codeLength).fill(null);
+            }
+            render();
+        }
+
+        function generateSecretCode() {
+            const palette = config.type === 'colors' ? COLOR_PALETTE : NUMBER_PALETTE;
+            const code = [];
+            for (let i = 0; i < config.codeLength; i++) {
+                let item;
+                do {
+                    item = palette[Math.floor(Math.random() * palette.length)].id;
+                } while (!config.allowDuplicates && code.includes(item));
+                code.push(item);
+            }
+            gameState.secretCode = code;
+        }
+
+        function handleSetupClick(itemId) {
+            const currentIdx = gameState.currentGuess.findIndex(x => x === null);
+            if (currentIdx !== -1) {
+                gameState.currentGuess[currentIdx] = itemId;
+                render();
+            }
+        }
+
+        function clearSetupGuess() {
+            gameState.currentGuess = Array(config.codeLength).fill(null);
+            render();
+        }
+
+        function confirmP1Secret() {
+            if (gameState.currentGuess.some(x => x === null)) {
+                alert('Please complete the secret code!');
+                return;
+            }
+            gameState.secretCode = [...gameState.currentGuess];
+            gameState.guesses = [];
+            gameState.currentGuess = Array(config.codeLength).fill(null);
+            gameState.step = 'PLAYING';
+            render();
+        }
+
+        function handleGuessInput(itemId) {
+            const currentIdx = gameState.currentGuess.findIndex(x => x === null);
+            if (currentIdx !== -1) {
+                gameState.currentGuess[currentIdx] = itemId;
+                render();
+            }
+        }
+
+        function clearCurrentGuess() {
+            gameState.currentGuess = Array(config.codeLength).fill(null);
+            render();
+        }
+
+        function submitGuess() {
+            if (gameState.currentGuess.some(x => x === null)) {
+                alert('Complete your guess row before submitting.');
+                return;
+            }
+
+            const guess = [...gameState.currentGuess];
+            const secret = [...gameState.secretCode];
+
+            let exact = 0;
+            let partial = 0;
+
+            // Check exact matches (Black pegs)
+            let secretMatched = Array(config.codeLength).fill(false);
+            let guessMatched = Array(config.codeLength).fill(false);
+
+            for (let i = 0; i < config.codeLength; i++) {
+                if (guess[i] === secret[i]) {
+                    exact++;
+                    secretMatched[i] = true;
+                    guessMatched[i] = true;
+                }
+            }
+
+            // Check partial matches (White pegs)
+            for (let i = 0; i < config.codeLength; i++) {
+                if (guessMatched[i]) continue;
+                for (let j = 0; j < config.codeLength; j++) {
+                    if (!secretMatched[j] && guess[i] === secret[j]) {
+                        partial++;
+                        secretMatched[j] = true;
+                        break;
+                    }
+                }
+            }
+
+            gameState.guesses.push({ guess, exact, partial });
+            gameState.currentGuess = Array(config.codeLength).fill(null);
+
+            if (exact === config.codeLength) {
+                gameState.step = 'GAMEOVER';
+                gameState.won = true;
+            } else if (gameState.guesses.length >= 10) {
+                gameState.step = 'GAMEOVER';
+                gameState.won = false;
+            }
+
+            render();
+        }
+
+        function render() {
+            const app = document.getElementById('app');
+            const topControls = document.getElementById('game-controls-top');
+            topControls.innerHTML = '';
+
+            if (gameState.step === 'SETTINGS') {
+                app.innerHTML = `
+                    <div class="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 md:p-8 shadow-2xl backdrop-blur">
+                        <h1 class="text-2xl font-extrabold text-white mb-2 text-center">Mastermind Settings</h1>
+                        <p class="text-slate-400 text-sm text-center mb-8">Customize your codebreaker challenge.</p>
+
+                        <div class="space-y-6">
+                            <!-- Game Mode -->
+                            <div>
+                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Game Mode</label>
+                                <div class="grid grid-cols-2 gap-3">
+                                    <button onclick="setConfig('mode', 'solo')" class="py-3 px-4 rounded-xl border ${config.mode === 'solo' ? 'bg-amber-500/15 border-amber-500 text-amber-400 font-bold' : 'bg-slate-800/80 border-slate-700 text-slate-300'} transition-all text-sm cursor-pointer">
+                                        Solo (vs AI)
+                                    </button>
+                                    <button onclick="setConfig('mode', 'twoplayers')" class="py-3 px-4 rounded-xl border ${config.mode === 'twoplayers' ? 'bg-amber-500/15 border-amber-500 text-amber-400 font-bold' : 'bg-slate-800/80 border-slate-700 text-slate-300'} transition-all text-sm cursor-pointer">
+                                        2-Player (Set Code)
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Item Type -->
+                            <div>
+                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Code Type</label>
+                                <div class="grid grid-cols-2 gap-3">
+                                    <button onclick="setConfig('type', 'colors')" class="py-3 px-4 rounded-xl border ${config.type === 'colors' ? 'bg-amber-500/15 border-amber-500 text-amber-400 font-bold' : 'bg-slate-800/80 border-slate-700 text-slate-300'} transition-all text-sm cursor-pointer">
+                                        Colors
+                                    </button>
+                                    <button onclick="setConfig('type', 'numbers')" class="py-3 px-4 rounded-xl border ${config.type === 'numbers' ? 'bg-amber-500/15 border-amber-500 text-amber-400 font-bold' : 'bg-slate-800/80 border-slate-700 text-slate-300'} transition-all text-sm cursor-pointer">
+                                        Numbers (1-6)
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Code Length -->
+                            <div>
+                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Code Length (${config.codeLength} items)</label>
+                                <div class="grid grid-cols-4 gap-2">
+                                    <button onclick="setConfig('codeLength', 3)" class="py-2.5 rounded-xl border ${config.codeLength === 3 ? 'bg-amber-500 text-slate-950 font-bold border-amber-400' : 'bg-slate-800 border-slate-700 text-slate-300'} transition-all text-sm cursor-pointer">3</button>
+                                    <button onclick="setConfig('codeLength', 4)" class="py-2.5 rounded-xl border ${config.codeLength === 4 ? 'bg-amber-500 text-slate-950 font-bold border-amber-400' : 'bg-slate-800 border-slate-700 text-slate-300'} transition-all text-sm cursor-pointer">4</button>
+                                    <button onclick="setConfig('codeLength', 5)" class="py-2.5 rounded-xl border ${config.codeLength === 5 ? 'bg-amber-500 text-slate-950 font-bold border-amber-400' : 'bg-slate-800 border-slate-700 text-slate-300'} transition-all text-sm cursor-pointer">5</button>
+                                    <button onclick="setConfig('codeLength', 6)" class="py-2.5 rounded-xl border ${config.codeLength === 6 ? 'bg-amber-500 text-slate-950 font-bold border-amber-400' : 'bg-slate-800 border-slate-700 text-slate-300'} transition-all text-sm cursor-pointer">6</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <button onclick="startSetup()" class="w-full mt-8 py-4 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold rounded-xl transition-all shadow-lg shadow-amber-500/20 cursor-pointer">
+                            Start Game
+                        </button>
+                    </div>
+                `;
+                return;
+            }
+
+            if (gameState.step === 'P1_SETUP') {
+                const palette = config.type === 'colors' ? COLOR_PALETTE : NUMBER_PALETTE;
+                app.innerHTML = `
+                    <div class="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 md:p-8 shadow-2xl backdrop-blur text-center">
+                        <span class="text-xs uppercase tracking-widest px-3 py-1 bg-blue-500/10 text-blue-400 rounded-full font-semibold border border-blue-500/20">Secret Setup</span>
+                        <h2 class="text-2xl font-bold text-white mt-3">Player 1: Set Secret Code</h2>
+                        <p class="text-slate-400 text-sm mt-1 mb-8">Choose ${config.codeLength} items for Player 2 to guess.</p>
+
+                        <!-- Selected Code Slots -->
+                        <div class="flex justify-center gap-3 mb-8">
+                            ${gameState.currentGuess.map((item, idx) => {
+                                const palItem = palette.find(p => p.id === item);
+                                return `
+                                    <div class="w-12 h-12 md:w-14 md:h-14 rounded-2xl border-2 ${palItem ? palItem.bg + ' ' + palItem.border + ' text-white font-bold flex items-center justify-center text-lg' : 'bg-slate-800 border-slate-700 text-slate-600'} flex items-center justify-center">
+                                        ${palItem ? palItem.label : idx + 1}
+                                    </div>
+                                `;
+                            }).join('')}
+                        </div>
+
+                        <!-- Palette Picker -->
+                        <div class="flex justify-center gap-3 flex-wrap mb-8">
+                            ${palette.map(p => `
+                                <button onclick="handleSetupClick('${p.id}')" class="w-12 h-12 md:w-14 md:h-14 rounded-2xl ${p.bg} border-2 ${p.border} text-white font-bold text-lg shadow-lg hover:scale-105 transition-transform cursor-pointer flex items-center justify-center">
+                                    ${p.label}
+                                </button>
+                            `).join('')}
+                        </div>
+
+                        <div class="flex gap-3">
+                            <button onclick="clearSetupGuess()" class="flex-1 py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold rounded-xl transition-all cursor-pointer">
+                                Clear
+                            </button>
+                            <button onclick="confirmP1Secret()" class="flex-1 py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl transition-all shadow-lg shadow-amber-500/20 cursor-pointer">
+                                Hand to Player 2
+                            </button>
+                        </div>
+                    </div>
+                `;
+                return;
+            }
+
+            if (gameState.step === 'PLAYING') {
+                topControls.innerHTML = `
+                    <button onclick="initApp()" class="text-xs text-slate-400 hover:text-white transition-colors cursor-pointer">Settings</button>
+                `;
+
+                const palette = config.type === 'colors' ? COLOR_PALETTE : NUMBER_PALETTE;
+
+                app.innerHTML = `
+                    <div class="flex flex-col gap-4">
+                        <div class="flex items-center justify-between px-2">
+                            <span class="text-xs uppercase tracking-widest text-slate-400 font-semibold">Guess History (${gameState.guesses.length}/10)</span>
+                            <span class="text-xs text-amber-400 font-semibold">${config.codeLength}-code • ${config.type}</span>
+                        </div>
+
+                        <!-- Guess Board -->
+                        <div class="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 shadow-2xl backdrop-blur space-y-3 max-h-[50vh] overflow-y-auto">
+                            ${gameState.guesses.length === 0 ? `
+                                <div class="text-center py-8 text-slate-500 text-sm">No guesses yet. Enter your first code below!</div>
+                            ` : ''}
+
+                            ${gameState.guesses.map((g, gIdx) => `
+                                <div class="flex items-center justify-between bg-slate-950/60 border border-slate-800/80 rounded-2xl p-3">
+                                    <div class="flex items-center gap-2">
+                                        <span class="text-xs font-bold text-slate-500 w-5">#${gIdx + 1}</span>
+                                        <div class="flex gap-2">
+                                            ${g.guess.map(item => {
+                                                const p = palette.find(x => x.id === item);
+                                                return `<div class="w-9 h-9 md:w-10 md:h-10 rounded-xl ${p ? p.bg + ' ' + p.border : 'bg-slate-800'} border flex items-center justify-center font-bold text-white text-sm shadow">${p ? p.label : ''}</div>`;
+                                            }).join('')}
+                                        </div>
+                                    </div>
+
+                                    <!-- Feedback Pegs -->
+                                    <div class="flex items-center gap-3 bg-slate-900 px-3 py-2 rounded-xl border border-slate-800">
+                                        <div class="flex items-center gap-1.5" title="Right position & item">
+                                            <span class="w-3.5 h-3.5 rounded-full bg-slate-950 border border-slate-700 shadow-inner flex items-center justify-center text-[9px] font-bold text-amber-400">${g.exact}</span>
+                                            <span class="text-xs text-slate-300 font-semibold">Exact</span>
+                                        </div>
+                                        <div class="flex items-center gap-1.5" title="Wrong position, correct item">
+                                            <span class="w-3.5 h-3.5 rounded-full bg-slate-300 border border-slate-400 shadow-inner flex items-center justify-center text-[9px] font-bold text-slate-900">${g.partial}</span>
+                                            <span class="text-xs text-slate-400 font-semibold">Close</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+
+                        <!-- Active Guess Row -->
+                        <div class="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 shadow-2xl backdrop-blur">
+                            <div class="flex justify-center gap-2 md:gap-3 mb-4">
+                                ${gameState.currentGuess.map((item, idx) => {
+                                    const p = palette.find(x => x.id === item);
+                                    return `
+                                        <div class="w-11 h-11 md:w-12 md:h-12 rounded-2xl border-2 ${p ? p.bg + ' ' + p.border + ' text-white font-bold flex items-center justify-center shadow' : 'bg-slate-800 border-slate-700 text-slate-600'} flex items-center justify-center text-base">
+                                            ${p ? p.label : ''}
+                                        </div>
+                                    `;
+                                }).join('')}
+                            </div>
+
+                            <!-- Palette Input -->
+                            <div class="flex justify-center gap-2 md:gap-3 flex-wrap mb-4">
+                                ${palette.map(p => `
+                                    <button onclick="handleGuessInput('${p.id}')" class="w-11 h-11 md:w-12 md:h-12 rounded-2xl ${p.bg} border-2 ${p.border} text-white font-bold text-base shadow-lg hover:scale-105 transition-transform cursor-pointer flex items-center justify-center">
+                                        ${p.label}
+                                    </button>
+                                `).join('')}
+                            </div>
+
+                            <div class="flex gap-2">
+                                <button onclick="clearCurrentGuess()" class="flex-1 py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold rounded-xl transition-all text-sm cursor-pointer">
+                                    Clear
+                                </button>
+                                <button onclick="submitGuess()" class="flex-1 py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl transition-all shadow-lg shadow-amber-500/20 text-sm cursor-pointer">
+                                    Submit Guess
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                return;
+            }
+
+            if (gameState.step === 'GAMEOVER') {
+                const palette = config.type === 'colors' ? COLOR_PALETTE : NUMBER_PALETTE;
+                app.innerHTML = `
+                    <div class="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 md:p-8 shadow-2xl backdrop-blur text-center">
+                        <div class="w-20 h-20 mx-auto ${gameState.won ? 'bg-amber-500/15 text-amber-400 border-amber-500/30' : 'bg-red-500/15 text-red-400 border-red-500/30'} rounded-3xl flex items-center justify-center mb-6 border shadow-2xl">
+                            <i class="fa-solid ${gameState.won ? 'fa-trophy text-3xl' : 'fa-skull text-3xl'}"></i>
+                        </div>
+                        <h2 class="text-3xl font-extrabold text-white mb-2">${gameState.won ? 'Code Cracked!' : 'Game Over'}</h2>
+                        <p class="text-slate-400 text-sm mb-6">
+                            ${gameState.won ? `You successfully cracked the code in <strong>${gameState.guesses.length}</strong> guesses!` : 'You ran out of guesses (10 max).'}
+                        </p>
+
+                        <!-- Reveal Secret Code -->
+                        <div class="mb-8">
+                            <span class="text-xs uppercase tracking-wider text-slate-400 font-semibold block mb-3">Secret Code Was:</span>
+                            <div class="flex justify-center gap-2">
+                                ${gameState.secretCode.map(item => {
+                                    const p = palette.find(x => x.id === item);
+                                    return `<div class="w-11 h-11 rounded-xl ${p ? p.bg + ' ' + p.border : 'bg-slate-800'} border flex items-center justify-center font-bold text-white text-sm shadow">${p ? p.label : ''}</div>`;
+                                }).join('')}
+                            </div>
+                        </div>
+
+                        <div class="flex gap-3">
+                            <button onclick="initApp()" class="flex-1 py-3.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold rounded-xl transition-all cursor-pointer">
+                                Change Settings
+                            </button>
+                            <button onclick="startSetup()" class="flex-1 py-3.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl transition-all shadow-lg shadow-amber-500/20 cursor-pointer">
+                                Play Again
+                            </button>
+                        </div>
+                    </div>
+                `;
+                return;
+            }
+        }
+
+        window.onload = initApp;
+    </script>
+</body>
+</html>
