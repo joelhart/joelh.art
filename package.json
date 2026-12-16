@@ -4,12 +4,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node server.js",
+    "dev": "npm run build && node server.js",
     "start": "node server.js",
-    "build": "node -e \"console.log('Static site ready')\"",
-    "lint": "node --check server.js"
+    "build": "npx @tailwindcss/cli -i css/input.css -o css/app.css --minify",
+    "lint": "node --check server.js && node --check sw.js && node --check js/pwa.js"
   },
   "dependencies": {
     "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
+    "tailwindcss": "^4.3.5"
   }
 }

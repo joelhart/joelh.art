@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+@source "../index.html";
+@source "../games/index.html";
+@source "../games/battleship/index.html";
+@source "../js/pwa.js";
+@source inline("grid-cols-5");
+
+@layer base {
+  html,
+  body {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a {
+    touch-action: manipulation;
+  }
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.grid-cell {
+  aspect-ratio: 1;
+  transition: all 0.2s ease;
+}

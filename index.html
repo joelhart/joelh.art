@@ -2,23 +2,34 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Joel Hart</title>
-    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="icon" type="image/x-icon" href="images/favicon.ico">
+    <meta name="theme-color" content="#020617">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Joel Games">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+    <link rel="icon" type="image/x-icon" href="/images/favicon.ico">
+    <link rel="stylesheet" href="/css/app.css">
+    <script src="/js/pwa.js" defer></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans selection:bg-amber-500 selection:text-slate-950">
     <!-- Navigation / Header -->
-    <header class="border-b border-slate-800/80 bg-slate-900/50 backdrop-blur sticky top-0 z-50">
-        <div class="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
+    <header class="border-b border-slate-800/80 bg-slate-900/50 backdrop-blur sticky top-0 z-50 safe-top">
+        <div class="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
             <a href="/" class="flex items-center gap-2 text-amber-400 font-semibold text-lg hover:text-amber-300 transition-colors">
                 <span>Joel Hart</span>
             </a>
-            <nav class="flex items-center gap-6 text-sm text-slate-400">
-                <a href="/" class="text-amber-400 font-medium">Home</a>
-                <a href="/games" class="hover:text-slate-200 transition-colors">Games</a>
-            </nav>
+            <div class="flex items-center gap-4">
+                <nav class="flex items-center gap-6 text-sm text-slate-400">
+                    <a href="/" class="text-amber-400 font-medium">Home</a>
+                    <a href="/games/" class="hover:text-slate-200 transition-colors">Games</a>
+                </nav>
+                <div id="pwa-install-slot"></div>
+            </div>
         </div>
     </header>
 
@@ -32,15 +43,15 @@
         </p>
 
         <div class="flex flex-wrap items-center justify-center gap-4">
-            <a href="/games" class="px-8 py-3 rounded-xl bg-amber-500 text-slate-950 font-semibold hover:bg-amber-400 transition-all shadow-lg shadow-amber-500/10 flex items-center gap-2">
-                <i class="fa-solid fa-gamepad"></i>
+            <a href="/games/" class="px-8 py-3 rounded-xl bg-amber-500 text-slate-950 font-semibold hover:bg-amber-400 transition-all shadow-lg shadow-amber-500/10 flex items-center gap-2">
+                <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 640 512" aria-hidden="true"><path d="M192 64C86 64 0 150 0 256S86 448 192 448H448c106 0 192-86 192-192s-86-192-192-192H192zM496 168a40 40 0 1 1 0 80 40 40 0 1 1 0-80zM392 304a40 40 0 1 1 80 0 40 40 0 1 1 -80 0zM168 200c0-13.3 10.7-24 24-24s24 10.7 24 24v32h32c13.3 0 24 10.7 24 24s-10.7 24-24 24H216v32c0 13.3-10.7 24-24 24s-24-10.7-24-24V280H136c-13.3 0-24-10.7-24-24s10.7-24 24-24h32V200z"/></svg>
                 <span>Explore Games</span>
             </a>
         </div>
     </main>
 
     <!-- Footer -->
-    <footer class="border-t border-slate-900 bg-slate-950 py-8 text-center text-slate-500 text-sm">
+    <footer class="border-t border-slate-900 bg-slate-950 py-8 text-center text-slate-500 text-sm safe-bottom">
         <p>&copy; Joel Hart. All rights reserved.</p>
     </footer>
 </body>
