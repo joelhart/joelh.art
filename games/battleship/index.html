@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dual Battleship - Joel Hart Games</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="icon" type="image/x-icon" href="../../images/favicon.ico">
+    <style>
+        .grid-cell {
+            aspect-ratio: 1;
+            transition: all 0.2s ease;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans select-none overflow-x-hidden">
+
+    <!-- App Container -->
+    <div id="app" class="flex-1 flex flex-col justify-between max-w-2xl mx-auto w-full p-4">
+        <!-- Dynamic content rendered by JS -->
+    </div>
+
+    <script>
+        // Game State
+        const GRID_SIZE = 5; // 5x5 grid for quick tactical matches
+        const SHIPS_COUNT = 4; // Number of ship cells to place
+
+        let gameState = {
+            step: 'MENU', // MENU, SETUP_P1, SETUP_P2, PASS_TURN, BATTLE, GAMEOVER
+            activePlayer: 1, // 1 or 2
+            p1: {
+                ships: Array(GRID_SIZE * GRID_SIZE).fill(false),
+                shots: Array(GRID_SIZE * GRID_SIZE).fill(null), // 'hit', 'miss', 'near'
+                shipsPlaced: 0
+            },
+            p2: {
+                ships: Array(GRID_SIZE * GRID_SIZE).fill(false),
+                shots: Array(GRID_SIZE * GRID_SIZE).fill(null),
+                shipsPlaced: 0
+            },
+            winner: null,
+            lastResult: null // { hit: boolean, message: '' }
+        };
+
+        function initGame() {
+            gameState = {
+                step: 'MENU',
+                activePlayer: 1,
+                p1: { ships: Array(GRID_SIZE * GRID_SIZE).fill(false), shots: Array(GRID_SIZE * GRID_SIZE).fill(null), shipsPlaced: 0 },
+                p2: { ships: Array(GRID_SIZE * GRID_SIZE).fill(false), shots: Array(GRID_SIZE * GRID_SIZE).fill(null), shipsPlaced: 0 },
+                winner: null,
+                lastResult: null
+            };
+            render();
+        }
+
+        function startGame() {
+            gameState.step = 'SETUP_P1';
+            gameState.activePlayer = 1;
+            render();
+        }
+
+        function handleCellClick(index) {
+            const pKey = gameState.activePlayer === 1 ? 'p1' : 'p2';
+            const oppKey = gameState.activePlayer === 1 ? 'p2' : 'p1';
+
+            if (gameState.step === 'SETUP_P1' || gameState.step === 'SETUP_P2') {
+                // Setup phase: toggle ship placement
+                if (!gameState[pKey].ships[index]) {
+                    if (gameState[pKey].shipsPlaced < SHIPS_COUNT) {
+                        gameState[pKey].ships[index] = true;
+                        gameState[pKey].shipsPlaced++;
+                    }
+                } else {
+                    gameState[pKey].ships[index] = false;
+                    gameState[pKey].shipsPlaced--;
+                }
+                render();
+            } else if (gameState.step === 'BATTLE') {
+                // Battle phase: firing at opponent grid
+                // Can only fire on cells not already shot at
+                if (gameState[pKey].shots[index] !== null) return;
+
+                const isHit = gameState[oppKey].ships[index];
+                
+                if (isHit) {
+                    gameState[pKey].shots[index] = 'hit';
+                    gameState.lastResult = { hit: true, text: `Player ${gameState.activePlayer} scored a Direct Hit!` };
+                } else {
+                    // Check if adjacent to any ship
+                    let isNear = false;
+                    const row = Math.floor(index / GRID_SIZE);
+                    const col = index % GRID_SIZE;
+
+                    for (let r = Math.max(0, row - 1); r <= Math.min(GRID_SIZE - 1, row + 1); r++) {
+                        for (let c = Math.max(0, col - 1); c <= Math.min(GRID_SIZE - 1, col + 1); c++) {
+                            const adjIdx = r * GRID_SIZE + c;
+                            if (gameState[oppKey].ships[adjIdx]) {
+                                isNear = true;
+                            }
+                        }
+                    }
+
+                    if (isNear) {
+                        gameState[pKey].shots[index] = 'near';
+                        gameState.lastResult = { hit: false, near: true, text: `Player ${gameState.activePlayer} missed, but sonar detects Nearby Ship!` };
+                    } else {
+                        gameState[pKey].shots[index] = 'miss';
+                        gameState.lastResult = { hit: false, near: false, text: `Player ${gameState.activePlayer} missed completely.` };
+                    }
+                }
+
+                // Check win condition
+                const oppTotalShips = SHIPS_COUNT;
+                const hitsCount = gameState[pKey].shots.filter(s => s === 'hit').length;
+                if (hitsCount >= oppTotalShips) {
+                    gameState.winner = gameState.activePlayer;
+                    gameState.step = 'GAMEOVER';
+                    render();
+                    return;
+                }
+
+                // Switch to Pass Turn screen
+                gameState.step = 'PASS_TURN';
+                render();
+            }
+        }
+
+        function finishSetup() {
+            if (gameState.activePlayer === 1) {
+                if (gameState.p1.shipsPlaced !== SHIPS_COUNT) return;
+                gameState.activePlayer = 2;
+                gameState.step = 'SETUP_P2';
+            } else {
+                if (gameState.p2.shipsPlaced !== SHIPS_COUNT) return;
+                gameState.activePlayer = 1;
+                gameState.step = 'BATTLE';
+                gameState.lastResult = { text: 'Battle Started! Player 1, take your shot.' };
+            }
+            render();
+        }
+
+        function proceedToNextTurn() {
+            gameState.activePlayer = gameState.activePlayer === 1 ? 2 : 1;
+            gameState.step = 'BATTLE';
+            render();
+        }
+
+        function render() {
+            const app = document.getElementById('app');
+            
+            if (gameState.step === 'MENU') {
+                app.innerHTML = `
+                    <div class="flex-1 flex flex-col items-center justify-center text-center py-12">
+                        <div class="w-20 h-20 bg-amber-500/10 text-amber-400 rounded-3xl flex items-center justify-center mb-6 ring-1 ring-amber-500/20 shadow-2xl">
+                            <i class="fa-solid fa-anchor text-4xl"></i>
+                        </div>
+                        <h1 class="text-4xl md:text-5xl font-extrabold text-white mb-3">Dual Battleship</h1>
+                        <p class="text-slate-400 max-w-md mb-8 text-sm md:text-base">
+                            Pass-and-play tactical naval battle for two players on a single device. Position your fleet and sink your opponent!
+                        </p>
+                        <div class="flex flex-col sm:flex-row gap-4 w-full max-w-xs">
+                            <button onclick="startGame()" class="w-full py-3.5 px-6 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl transition-all shadow-lg shadow-amber-500/20">
+                                Start Game
+                            </button>
+                            <a href="/games" class="w-full py-3.5 px-6 bg-slate-900 hover:bg-slate-800 text-slate-300 font-semibold rounded-xl transition-all border border-slate-800 text-center">
+                                Back to Games
+                            </a>
+                        </div>
+                    </div>
+                `;
+                return;
+            }
+
+            if (gameState.step === 'SETUP_P1' || gameState.step === 'SETUP_P2') {
+                const pNum = gameState.activePlayer;
+                const pKey = pNum === 1 ? 'p1' : 'p2';
+                const placed = gameState[pKey].shipsPlaced;
+                const isReady = placed === SHIPS_COUNT;
+
+                app.innerHTML = `
+                    <div class="flex-1 flex flex-col justify-between py-4">
+                        <div class="text-center">
+                            <span class="text-xs uppercase tracking-widest px-3 py-1 bg-amber-500/10 text-amber-400 rounded-full font-semibold border border-amber-500/20">Setup Phase</span>
+                            <h2 class="text-2xl md:text-3xl font-bold text-white mt-2">Player ${pNum}: Place Your Fleet</h2>
+                            <p class="text-slate-400 text-sm mt-1">Tap ${SHIPS_COUNT} squares to place your ships. (${placed}/${SHIPS_COUNT} placed)</p>
+                        </div>
+
+                        <!-- Grid -->
+                        <div class="my-6 max-w-sm mx-auto w-full aspect-square bg-slate-900 p-4 rounded-3xl border border-slate-800 shadow-2xl flex flex-col justify-center">
+                            <div class="grid grid-cols-${GRID_SIZE} gap-2.5 h-full">
+                                ${gameState[pKey].ships.map((hasShip, idx) => `
+                                    <button onclick="handleCellClick(${idx})" class="grid-cell rounded-xl border ${hasShip ? 'bg-amber-500 border-amber-400 shadow-lg shadow-amber-500/20 text-slate-950 font-bold' : 'bg-slate-800/80 border-slate-700/60 hover:border-slate-600 text-slate-400'} flex items-center justify-center text-lg">
+                                        ${hasShip ? '<i class="fa-solid fa-ship"></i>' : ''}
+                                    </button>
+                                `).join('')}
+                            </div>
+                        </div>
+
+                        <div class="text-center">
+                            <button onclick="finishSetup()" ${isReady ? '' : 'disabled'} class="w-full max-w-sm py-3.5 px-6 ${isReady ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg shadow-amber-500/20 cursor-pointer' : 'bg-slate-800 text-slate-500 cursor-not-allowed'} font-bold rounded-xl transition-all">
+                                ${isReady ? (pNum === 1 ? 'Hand Device to Player 2' : 'Start Battle!') : `Place ${SHIPS_COUNT - placed} More Ship(s)`}
+                            </button>
+                        </div>
+                    </div>
+                `;
+                return;
+            }
+
+            if (gameState.step === 'PASS_TURN') {
+                const nextPlayer = gameState.activePlayer === 1 ? 2 : 1;
+                app.innerHTML = `
+                    <div class="flex-1 flex flex-col items-center justify-center text-center py-12">
+                        <div class="w-20 h-20 bg-blue-500/10 text-blue-400 rounded-3xl flex items-center justify-center mb-6 ring-1 ring-blue-500/20 shadow-2xl animate-pulse">
+                            <i class="fa-solid fa-hand-holding text-3xl"></i>
+                        </div>
+                        <h2 class="text-3xl font-extrabold text-white mb-2">Pass Device to Player ${nextPlayer}</h2>
+                        <p class="text-slate-400 max-w-sm mb-8 text-sm">
+                            ${gameState.lastResult ? gameState.lastResult.text : ''}
+                        </p>
+                        <button onclick="proceedToNextTurn()" class="py-3.5 px-8 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl transition-all shadow-lg shadow-amber-500/20">
+                            I am Player ${nextPlayer} - Ready
+                        </button>
+                    </div>
+                `;
+                return;
+            }
+
+            if (gameState.step === 'BATTLE') {
+                const pNum = gameState.activePlayer;
+                const pKey = pNum === 1 ? 'p1' : 'p2';
+
+                app.innerHTML = `
+                    <div class="flex-1 flex flex-col justify-between py-2">
+                        <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                            <div>
+                                <span class="text-xs uppercase tracking-widest px-2.5 py-1 bg-amber-500/10 text-amber-400 rounded-full font-semibold border border-amber-500/20">Turn: Player ${pNum}</span>
+                            </div>
+                            <a href="/games" class="text-xs text-slate-400 hover:text-white transition-colors">Quit Game</a>
+                        </div>
+
+                        <div class="text-center my-2">
+                            <h2 class="text-xl font-bold text-white">Select a Square to Fire!</h2>
+                            <p class="text-xs text-slate-400 mt-0.5">${gameState.lastResult ? gameState.lastResult.text : 'Tap an unexplored sector.'}</p>
+                        </div>
+
+                        <!-- Firing Grid -->
+                        <div class="my-2 max-w-sm mx-auto w-full aspect-square bg-slate-900 p-4 rounded-3xl border border-slate-800 shadow-2xl flex flex-col justify-center">
+                            <div class="grid grid-cols-${GRID_SIZE} gap-2.5 h-full">
+                                ${gameState[pKey].shots.map((shot, idx) => {
+                                    let bgClass = 'bg-slate-800/80 border-slate-700/60 hover:border-amber-500/50 text-slate-400';
+                                    let content = '';
+                                    if (shot === 'hit') {
+                                        bgClass = 'bg-red-600 border-red-500 text-white shadow-lg shadow-red-600/30';
+                                        content = '<i class="fa-solid fa-fire text-lg"></i>';
+                                    } else if (shot === 'near') {
+                                        bgClass = 'bg-amber-500 border-amber-400 text-slate-950 font-bold shadow-lg shadow-amber-500/20';
+                                        content = '<i class="fa-solid fa-bullseye text-lg"></i>';
+                                    } else if (shot === 'miss') {
+                                        bgClass = 'bg-slate-700/50 border-slate-600 text-slate-500';
+                                        content = '<i class="fa-solid fa-water text-sm"></i>';
+                                    }
+                                    return `
+                                        <button onclick="handleCellClick(${idx})" class="grid-cell rounded-xl border ${bgClass} flex items-center justify-center transition-all">
+                                            ${content}
+                                        </button>
+                                    `;
+                                }).join('')}
+                            </div>
+                        </div>
+
+                        <!-- Legend -->
+                        <div class="flex justify-center items-center gap-4 text-xs text-slate-400 py-2">
+                            <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-red-600 inline-block"></span> Hit</div>
+                            <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-amber-500 inline-block"></span> Near Ship</div>
+                            <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-slate-700 inline-block"></span> Miss</div>
+                        </div>
+                    </div>
+                `;
+                return;
+            }
+
+            if (gameState.step === 'GAMEOVER') {
+                app.innerHTML = `
+                    <div class="flex-1 flex flex-col items-center justify-center text-center py-12">
+                        <div class="w-24 h-24 bg-amber-500/10 text-amber-400 rounded-3xl flex items-center justify-center mb-6 ring-1 ring-amber-500/20 shadow-2xl">
+                            <i class="fa-solid fa-trophy text-4xl"></i>
+                        </div>
+                        <h1 class="text-4xl md:text-5xl font-extrabold text-white mb-2">Player ${gameState.winner} Wins!</h1>
+                        <p class="text-slate-400 max-w-sm mb-8 text-sm">
+                            All enemy fleet coordinates have been successfully neutralized.
+                        </p>
+                        <div class="flex flex-col sm:flex-row gap-4 w-full max-w-xs">
+                            <button onclick="initGame()" class="w-full py-3.5 px-6 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl transition-all shadow-lg shadow-amber-500/20">
+                                Play Again
+                            </button>
+                            <a href="/games" class="w-full py-3.5 px-6 bg-slate-900 hover:bg-slate-800 text-slate-300 font-semibold rounded-xl transition-all border border-slate-800 text-center">
+                                Back to Games
+                            </a>
+                        </div>
+                    </div>
+                `;
+                return;
+            }
+        }
+
+        // Initialize on load
+        window.onload = initGame;
+    </script>
+</body>
+</html>

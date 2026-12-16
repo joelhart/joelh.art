@@ -24,29 +24,32 @@
     </header>
 
     <!-- Main Content -->
-    <main class="flex-1 max-w-6xl w-full mx-auto px-6 py-16 flex flex-col items-center justify-center text-center">
-        <div class="inline-flex items-center justify-center p-4 bg-amber-500/10 text-amber-400 rounded-2xl mb-6 shadow-inner ring-1 ring-amber-500/20">
-            <i class="fa-solid fa-gamepad text-4xl"></i>
-        </div>
-        
-        <h1 class="text-4xl md:text-5xl font-extrabold tracking-tight text-white mb-4">
-            Game Library
-        </h1>
-        <p class="text-slate-400 text-lg max-w-md mb-10">
-            Interactive software projects and experimental games crafted by Joel Hart. Currently cooking up new playable experiences.
-        </p>
-
-        <!-- Empty State Card -->
-        <div class="w-full max-w-xl bg-slate-900/80 border border-slate-800 rounded-3xl p-12 shadow-2xl backdrop-blur flex flex-col items-center">
-            <div class="w-16 h-16 rounded-full bg-slate-800/80 flex items-center justify-center text-slate-500 mb-4">
-                <i class="fa-solid fa-code text-2xl"></i>
-            </div>
-            <h2 class="text-xl font-semibold text-slate-200 mb-2">No games published yet</h2>
-            <p class="text-slate-400 text-sm max-w-sm mb-6">
-                Check back soon or stay tuned for upcoming indie web games and interactive tools!
+    <main class="flex-1 max-w-6xl w-full mx-auto px-6 py-16">
+        <div class="text-center mb-12">
+            <h1 class="text-4xl md:text-5xl font-extrabold tracking-tight text-white mb-4">
+                Game Library
+            </h1>
+            <p class="text-slate-400 text-lg max-w-md mx-auto">
+                Interactive software projects and experimental games crafted by Joel Hart.
             </p>
-            <a href="/" class="px-6 py-2.5 rounded-xl bg-amber-500 text-slate-950 font-semibold hover:bg-amber-400 transition-all shadow-lg shadow-amber-500/10">
-                Return Home
+        </div>
+
+        <!-- Games Grid -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <a href="/games/battleship" class="group bg-slate-900/80 border border-slate-800 hover:border-amber-500/50 rounded-2xl p-6 shadow-xl transition-all flex flex-col justify-between">
+                <div>
+                    <div class="w-12 h-12 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
+                        <i class="fa-solid fa-anchor text-xl"></i>
+                    </div>
+                    <h2 class="text-xl font-semibold text-white mb-2 group-hover:text-amber-400 transition-colors">Dual Battleship</h2>
+                    <p class="text-slate-400 text-sm mb-6">
+                        Two-player local battle game designed for same-device play with top and bottom orientation. Set up your ships and take turns firing!
+                    </p>
+                </div>
+                <div class="flex items-center gap-2 text-amber-400 text-sm font-medium">
+                    <span>Play Game</span>
+                    <i class="fa-solid fa-arrow-right text-xs group-hover:translate-x-1 transition-transform"></i>
+                </div>
             </a>
         </div>
     </main>
