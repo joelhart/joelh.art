@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'joelh-games-v5';
+const CACHE_VERSION = 'joelh-games-v6';
 
 const PRECACHE_URLS = [
   '/',
@@ -57,6 +57,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Network-first with offline cache fallback so updates always show fresh styles immediately
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
@@ -65,42 +66,31 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   const canonicalPath = normalizePath(url.pathname);
-  const cacheLookupUrl = canonicalPath !== url.pathname
-    ? new URL(canonicalPath, self.location.origin).toString()
-    : request.url;
+  const cacheKey = new URL(canonicalPath, self.location.origin).toString();
 
   event.respondWith(
     caches.open(CACHE_VERSION).then(async (cache) => {
-      const cached = await cache.match(cacheLookupUrl, { ignoreSearch: true })
-        || (canonicalPath.endsWith('/')
-          ? await cache.match(canonicalPath + 'index.html')
-          : null);
-
-      const networkPromise = fetch(cacheLookupUrl)
-        .then((response) => {
-          if (response && response.ok && !response.redirected && response.type === 'basic') {
-            cache.put(cacheLookupUrl, response.clone());
-          }
-          return response;
-        })
-        .catch(() => null);
-
-      if (cached) {
-        event.waitUntil(networkPromise);
-        return cached;
-      }
-
-      const networkResponse = await networkPromise;
-      if (networkResponse) {
+      try {
+        const networkResponse = await fetch(request, { cache: 'no-cache' });
+        if (networkResponse && networkResponse.ok && !networkResponse.redirected && networkResponse.type === 'basic') {
+          cache.put(cacheKey, networkResponse.clone());
+        }
         return networkResponse;
-      }
+      } catch (_err) {
+        const cached = await cache.match(cacheKey, { ignoreSearch: true })
+          || (canonicalPath.endsWith('/')
+            ? await cache.match(canonicalPath + 'index.html', { ignoreSearch: true })
+            : null);
+        if (cached) return cached;
 
-      if (request.mode === 'navigate') {
-        const fallback = await cache.match('/games/index.html') || await cache.match('/index.html');
-        if (fallback) return fallback;
-      }
+        if (request.mode === 'navigate') {
+          const fallback = await cache.match('/games/index.html', { ignoreSearch: true })
+            || await cache.match('/index.html', { ignoreSearch: true });
+          if (fallback) return fallback;
+        }
 
-      return new Response('Offline', { status: 503, statusText: 'Offline' });
+        return new Response('Offline', { status: 503, statusText: 'Offline' });
+      }
     })
   );
 });

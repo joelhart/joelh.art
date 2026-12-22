@@ -3,6 +3,9 @@
 @source "../index.html";
 @source "../games/index.html";
 @source "../games/battleship/index.html";
+@source "../games/coinpusher/index.html";
+@source "../games/mastermind/index.html";
+@source "../games/yatzy/index.html";
 @source "../games/idea-duel/index.html";
 @source "../games/idea-duel/game.js";
 @source "../js/pwa.js";
