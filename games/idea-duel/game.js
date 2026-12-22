@@ -654,7 +654,7 @@
     const cursorClass = isP2 ? 'idea-cursor idea-cursor-p2' : 'idea-cursor';
 
     return `
-      <section class="player-pane ${isP2 ? 'player-pane-top phase1-pane-p2' : 'phase1-pane-p1'} flex-1 min-h-0 flex flex-col justify-end gap-1.5 bg-slate-950 px-2.5 pt-2 relative overflow-hidden">
+      <section class="player-pane touch-none ${isP2 ? 'rotate-180 pb-[max(0.5rem,env(safe-area-inset-top))]' : 'pb-[max(0.5rem,env(safe-area-inset-bottom))]'} flex-1 min-h-0 flex flex-col justify-end gap-1.5 bg-slate-950 px-2.5 pt-2 relative overflow-hidden">
         <!-- Player top strip -->
         <div class="flex items-center justify-between gap-2 shrink-0">
           <div class="flex items-center gap-1.5 min-w-0">
@@ -776,7 +776,7 @@
             <div class="flex items-center gap-2.5">
               <div class="w-20 shrink-0 text-[11px] font-semibold text-slate-300 leading-none">${cat.label}</div>
               <div data-rank-track="1" data-player="${raterKey}" data-cat="${cat.key}"
-                class="rank-track flex-1 h-7 rounded-xl bg-slate-900 border border-slate-800 relative overflow-hidden flex items-center">
+                class="rank-track touch-none cursor-pointer flex-1 h-7 rounded-xl bg-slate-900 border border-slate-800 relative overflow-hidden flex items-center">
                 <div id="${raterKey}-fill-${cat.key}" class="${cat.color} h-full rounded-xl transition-[width] duration-75" style="width:${pct}%"></div>
               </div>
               <div id="${raterKey}-val-${cat.key}" class="w-7 text-right font-mono font-extrabold text-xs ${cat.text} shrink-0">${val}</div>
@@ -913,7 +913,7 @@
     if (state.phase === 'COUNTDOWN') {
       app.innerHTML = `
         <div class="flex-1 flex flex-col justify-between bg-slate-950 p-6">
-          <div class="player-pane-top flex-1 flex flex-col items-center justify-center text-center">
+          <div class="rotate-180 flex-1 flex flex-col items-center justify-center text-center">
             <span class="text-xs font-bold uppercase tracking-widest text-sky-400 mb-2">${escapeHtml(state.p2.name)} · Sit Here</span>
             <div class="text-7xl font-black text-white">${state.countdownNum}</div>
             <p class="text-xs text-slate-400 mt-2">Type ideas upside down — 5:00 timer</p>
@@ -941,8 +941,8 @@
           <div class="relative h-10 bg-slate-900 border-y border-slate-800 flex items-center justify-between px-3 shrink-0 z-10 overflow-hidden">
             <div id="phase1-progress-bar" class="absolute left-0 top-0 bottom-0 bg-amber-400/20 pointer-events-none" style="width:${pct}%"></div>
             <div class="relative flex items-center gap-2">
-              <span data-timer-text class="player-pane-top font-mono font-extrabold text-sm text-white">${label}</span>
-              <span class="player-pane-top text-[9px] uppercase tracking-wider text-sky-400 font-bold">Phase 1</span>
+              <span data-timer-text class="rotate-180 font-mono font-extrabold text-sm text-white">${label}</span>
+              <span class="rotate-180 text-[9px] uppercase tracking-wider text-sky-400 font-bold">Phase 1</span>
             </div>
             <button type="button" id="center-menu-btn" class="relative px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-700 text-[10px] font-bold text-slate-300 cursor-pointer hover:bg-slate-700">
               End / Quit
@@ -1008,19 +1008,19 @@
     if (state.phase === 'PHASE2') {
       app.innerHTML = `
         <div class="w-full h-full flex flex-col overflow-hidden bg-slate-950">
-          <section id="p2-phase2-pane" class="player-pane player-pane-top safe-bottom flex-1 min-h-0 flex flex-col justify-between gap-2 px-3 py-2.5">
+          <section id="p2-phase2-pane" class="player-pane touch-none rotate-180 pb-[max(0.625rem,env(safe-area-inset-top))] flex-1 min-h-0 flex flex-col justify-between gap-2 px-3 pt-2.5">
             ${buildPhase2PaneInnerHTML('p2')}
           </section>
 
           <div class="h-9 bg-slate-900 border-y border-slate-800 flex items-center justify-between px-3 shrink-0 z-10">
-            <span class="player-pane-top text-[10px] font-bold uppercase tracking-wider text-sky-400">Rank Ideas</span>
+            <span class="rotate-180 text-[10px] font-bold uppercase tracking-wider text-sky-400">Rank Ideas</span>
             <button type="button" id="phase2-quit-btn" class="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-[10px] font-bold text-slate-300 cursor-pointer hover:bg-slate-700">
               Quit
             </button>
             <span class="text-[10px] font-bold uppercase tracking-wider text-amber-400">Rank Ideas</span>
           </div>
 
-          <section id="p1-phase2-pane" class="player-pane safe-bottom flex-1 min-h-0 flex flex-col justify-between gap-2 px-3 py-2.5">
+          <section id="p1-phase2-pane" class="player-pane touch-none pb-[max(0.625rem,env(safe-area-inset-bottom))] flex-1 min-h-0 flex flex-col justify-between gap-2 px-3 pt-2.5">
             ${buildPhase2PaneInnerHTML('p1')}
           </section>
         </div>
