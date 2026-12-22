@@ -55,6 +55,15 @@
   transform: rotate(180deg);
 }
 
+.phase1-pane-p1 {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.phase1-pane-p2 {
+  /* Rotated 180deg, so padding-bottom corresponds to the top screen edge */
+  padding-bottom: max(0.5rem, env(safe-area-inset-top));
+}
+
 .kb-key {
   touch-action: none;
   -webkit-user-select: none;

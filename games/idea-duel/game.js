@@ -654,7 +654,7 @@
     const cursorClass = isP2 ? 'idea-cursor idea-cursor-p2' : 'idea-cursor';
 
     return `
-      <section class="player-pane ${isP2 ? 'player-pane-top safe-bottom' : 'safe-bottom'} flex-1 min-h-0 flex flex-col justify-between bg-slate-950 px-2.5 py-2 relative overflow-hidden">
+      <section class="player-pane ${isP2 ? 'player-pane-top phase1-pane-p2' : 'phase1-pane-p1'} flex-1 min-h-0 flex flex-col justify-end gap-1.5 bg-slate-950 px-2.5 pt-2 relative overflow-hidden">
         <!-- Player top strip -->
         <div class="flex items-center justify-between gap-2 shrink-0">
           <div class="flex items-center gap-1.5 min-w-0">
