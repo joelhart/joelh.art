@@ -3,6 +3,8 @@
 @source "../index.html";
 @source "../games/index.html";
 @source "../games/battleship/index.html";
+@source "../games/idea-duel/index.html";
+@source "../games/idea-duel/game.js";
 @source "../js/pwa.js";
 @source inline("grid-cols-5");
 
@@ -29,4 +31,86 @@
 .grid-cell {
   aspect-ratio: 1;
   transition: all 0.2s ease;
+}
+
+/* Idea Duel split-screen & custom multi-touch keyboard */
+.idea-duel-body {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.player-pane {
+  touch-action: none;
+}
+
+.player-pane-top {
+  transform: rotate(180deg);
+}
+
+.kb-key {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: transform 0.06s ease, background-color 0.06s ease, border-color 0.06s ease;
+}
+
+.kb-key.is-pressed {
+  transform: scale(0.92);
+  background-color: #f59e0b;
+  color: #020617;
+  border-color: #fbbf24;
+}
+
+.kb-key-alt.is-pressed {
+  transform: scale(0.94);
+  background-color: #475569;
+  color: #ffffff;
+}
+
+.kb-key-submit.is-pressed {
+  transform: scale(0.94);
+  background-color: #fbbf24;
+}
+
+.idea-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  vertical-align: -0.15em;
+  background-color: #f59e0b;
+  animation: idea-blink 1s steps(1) infinite;
+}
+
+.idea-cursor-p2 {
+  background-color: #38bdf8;
+}
+
+@keyframes idea-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+@keyframes idea-pop {
+  0% { transform: scale(0.96); opacity: 0.4; }
+  50% { transform: scale(1.03); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.animate-idea-pop {
+  animation: idea-pop 0.28s ease-out;
+}
+
+.rank-track {
+  touch-action: none;
+  cursor: pointer;
+}
+
+.scrollable-touch {
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
 }

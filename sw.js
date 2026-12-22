@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'joelh-games-v4';
+const CACHE_VERSION = 'joelh-games-v5';
 
 const PRECACHE_URLS = [
   '/',
@@ -13,6 +13,9 @@ const PRECACHE_URLS = [
   '/games/mastermind/index.html',
   '/games/yatzy/',
   '/games/yatzy/index.html',
+  '/games/idea-duel/',
+  '/games/idea-duel/index.html',
+  '/games/idea-duel/game.js',
   '/css/app.css',
   '/js/pwa.js',
   '/manifest.webmanifest',
@@ -30,6 +33,7 @@ function normalizePath(pathname) {
   if (pathname === '/games/coinpusher') return '/games/coinpusher/';
   if (pathname === '/games/mastermind') return '/games/mastermind/';
   if (pathname === '/games/yatzy') return '/games/yatzy/';
+  if (pathname === '/games/idea-duel') return '/games/idea-duel/';
   return pathname;
 }
 
