@@ -8,6 +8,10 @@
 @source "../games/yatzy/index.html";
 @source "../games/idea-duel/index.html";
 @source "../games/idea-duel/game.js";
+@source "../games/noel-beat/index.html";
+@source "../games/noel-beat/songs.js";
+@source "../games/noel-beat/audio.js";
+@source "../games/noel-beat/game.js";
 @source "../js/pwa.js";
 @source inline("grid-cols-5");
 

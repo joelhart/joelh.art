@@ -7,7 +7,7 @@
     "dev": "npm run build && node server.js",
     "start": "node server.js",
     "build": "npx @tailwindcss/cli -i css/input.css -o css/app.css --minify",
-    "lint": "node --check server.js && node --check sw.js && node --check js/pwa.js && node --check games/idea-duel/game.js"
+    "lint": "node --check server.js && node --check sw.js && node --check js/pwa.js && node --check games/idea-duel/game.js && node --check games/noel-beat/songs.js && node --check games/noel-beat/audio.js && node --check games/noel-beat/game.js"
   },
   "dependencies": {
     "express": "^5.3.0"

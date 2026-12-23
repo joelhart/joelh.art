@@ -2,7 +2,10 @@
   'use strict';
 
   const STORAGE_KEY = 'joelh_idea_duel_save_v1';
-  const PHASE1_DURATION_MS = 5 * 60 * 1000; // 5 minutes
+  const DEFAULT_DURATION_MINUTES = 5;
+  const MIN_DURATION_MINUTES = 1;
+  const MAX_DURATION_MINUTES = 30;
+  const TIME_PRESETS = [1, 2, 3, 5, 10];
   const MAX_IDEA_LENGTH = 120;
 
   const CATEGORIES = [
@@ -67,8 +70,10 @@
 
   let state = {
     phase: 'LOBBY', // LOBBY | COUNTDOWN | PHASE1 | NO_IDEAS | PHASE2 | RESULTS
+    durationMinutes: DEFAULT_DURATION_MINUTES,
+    durationMs: DEFAULT_DURATION_MINUTES * 60 * 1000,
     endTime: null,
-    remainingMs: PHASE1_DURATION_MS,
+    remainingMs: DEFAULT_DURATION_MINUTES * 60 * 1000,
     countdownNum: 3,
     nextId: 1,
     p1: createEmptyPlayer('Player 1'),
@@ -81,6 +86,7 @@
   let confirmCallback = null;
   let confirmAltCallback = null;
   let activeDragPointers = new Map(); // pointerId -> { raterKey, catKey, trackEl }
+  let activeKeyPointers = new Map(); // pointerId -> kbBtn
 
   function loadSavedSession() {
     try {
@@ -179,6 +185,12 @@
     return pKey === 'p1' ? 'p2' : 'p1';
   }
 
+  function clampDurationMinutes(min) {
+    const num = Math.round(Number(min));
+    if (!Number.isFinite(num)) return DEFAULT_DURATION_MINUTES;
+    return Math.max(MIN_DURATION_MINUTES, Math.min(MAX_DURATION_MINUTES, num));
+  }
+
   function startNewGame() {
     stopTimers();
     clearSavedState();
@@ -187,11 +199,15 @@
     const p2Input = document.getElementById('lobby-p2-name');
     const p1Name = (p1Input && p1Input.value.trim()) || state.p1.name || 'Player 1';
     const p2Name = (p2Input && p2Input.value.trim()) || state.p2.name || 'Player 2';
+    const durationMinutes = clampDurationMinutes(state.durationMinutes);
+    const durationMs = durationMinutes * 60 * 1000;
 
     state = {
       phase: 'COUNTDOWN',
+      durationMinutes,
+      durationMs,
       endTime: null,
-      remainingMs: PHASE1_DURATION_MS,
+      remainingMs: durationMs,
       countdownNum: 3,
       nextId: 1,
       p1: createEmptyPlayer(p1Name),
@@ -205,7 +221,7 @@
       if (state.countdownNum <= 0) {
         clearInterval(countdownInterval);
         countdownInterval = null;
-        beginPhase1(PHASE1_DURATION_MS);
+        beginPhase1(durationMs, durationMs);
       } else {
         render();
       }
@@ -217,18 +233,22 @@
     stopTimers();
     state = savedSession;
     savedSession = null;
+    const fallbackMs = clampDurationMinutes(state.durationMinutes) * 60 * 1000;
+    if (!state.durationMinutes) state.durationMinutes = DEFAULT_DURATION_MINUTES;
+    if (!state.durationMs) state.durationMs = fallbackMs;
     if (state.phase === 'PHASE1') {
-      const rem = Math.max(1000, state.remainingMs || PHASE1_DURATION_MS);
-      beginPhase1(rem);
+      const rem = Math.max(1000, state.remainingMs || state.durationMs);
+      beginPhase1(rem, state.durationMs);
     } else {
       render();
     }
   }
 
-  function beginPhase1(durationMs) {
+  function beginPhase1(remainingMs, totalDurationMs) {
     state.phase = 'PHASE1';
-    state.remainingMs = durationMs;
-    state.endTime = Date.now() + durationMs;
+    state.durationMs = totalDurationMs || remainingMs;
+    state.remainingMs = remainingMs;
+    state.endTime = Date.now() + remainingMs;
     saveState();
     render();
     startPhase1Timer();
@@ -250,7 +270,8 @@
 
   function updateTimerDOM(rem) {
     const label = formatTime(rem);
-    const pct = Math.max(0, Math.min(100, (rem / PHASE1_DURATION_MS) * 100));
+    const total = state.durationMs || DEFAULT_DURATION_MINUTES * 60 * 1000;
+    const pct = Math.max(0, Math.min(100, (rem / total) * 100));
     const urgent = rem <= 15000;
     const warn = rem <= 60000 && !urgent;
 
@@ -437,7 +458,7 @@
   }
 
   function addExtraMinute() {
-    beginPhase1(60 * 1000);
+    beginPhase1(60 * 1000, 60 * 1000);
   }
 
   function togglePhase1Done(pKey) {
@@ -601,42 +622,44 @@
       ? 'bg-amber-500 text-slate-950 border-amber-400'
       : 'bg-sky-400 text-slate-950 border-sky-300';
 
+    const keyBase = 'kb-key touch-none select-none [-webkit-touch-callout:none] transition-[transform,filter,background-color,border-color] duration-75';
+
     const rowHtml = (keys) =>
       keys
         .map(
           (k) => `
           <button type="button" data-kb-key="${escapeHtml(k)}" data-player="${pKey}"
-            class="kb-key flex-1 h-9 sm:h-10 rounded-lg bg-slate-800 border border-slate-700/80 text-white font-semibold text-sm sm:text-base flex items-center justify-center shadow-sm">
+            class="${keyBase} flex-1 h-9 sm:h-10 rounded-lg bg-slate-800 border border-slate-700/80 text-white font-semibold text-sm sm:text-base flex items-center justify-center shadow-sm">
             ${escapeHtml(k)}
           </button>`
         )
         .join('');
 
     return `
-      <div class="flex gap-1">${rowHtml(rows[0])}</div>
-      <div class="flex gap-1 ${layer === 'alpha' ? 'px-3' : 'px-1'}">${rowHtml(rows[1])}</div>
-      <div class="flex gap-1">
+      <div class="flex gap-1 touch-none">${rowHtml(rows[0])}</div>
+      <div class="flex gap-1 touch-none ${layer === 'alpha' ? 'px-3' : 'px-1'}">${rowHtml(rows[1])}</div>
+      <div class="flex gap-1 touch-none">
         <button type="button" data-kb-key="LAYER" data-player="${pKey}"
-          class="kb-key kb-key-alt w-11 sm:w-12 h-9 sm:h-10 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-bold text-xs flex items-center justify-center shrink-0">
+          class="${keyBase} kb-key-alt w-11 sm:w-12 h-9 sm:h-10 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-bold text-xs flex items-center justify-center shrink-0">
           ${layer === 'alpha' ? '123' : 'ABC'}
         </button>
-        <div class="flex-1 flex gap-1">${rowHtml(rows[2])}</div>
+        <div class="flex-1 flex gap-1 touch-none">${rowHtml(rows[2])}</div>
         <button type="button" data-kb-key="BACKSPACE" data-player="${pKey}"
-          class="kb-key kb-key-alt w-11 sm:w-12 h-9 sm:h-10 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 flex items-center justify-center shrink-0" aria-label="Backspace">
+          class="${keyBase} kb-key-alt w-11 sm:w-12 h-9 sm:h-10 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 flex items-center justify-center shrink-0" aria-label="Backspace">
           ${ICONS.backspace}
         </button>
       </div>
-      <div class="flex gap-1.5">
+      <div class="flex gap-1.5 touch-none pt-0.5">
         <button type="button" data-kb-key="CLEAR" data-player="${pKey}"
-          class="kb-key kb-key-alt w-14 h-9 sm:h-10 rounded-lg bg-slate-900 border border-slate-700 text-slate-400 font-semibold text-xs flex items-center justify-center shrink-0">
+          class="${keyBase} kb-key-alt w-12 sm:w-14 h-11 sm:h-12 rounded-xl bg-slate-900 border border-slate-700 text-slate-400 font-semibold text-xs flex items-center justify-center shrink-0">
           Clear
         </button>
         <button type="button" data-kb-key="SPACE" data-player="${pKey}"
-          class="kb-key flex-1 h-9 sm:h-10 rounded-lg bg-slate-800 border border-slate-700/80 text-slate-400 font-medium text-xs flex items-center justify-center">
+          class="${keyBase} flex-1 h-11 sm:h-12 rounded-xl bg-slate-800 border border-slate-700/80 text-slate-300 font-semibold text-xs tracking-wide flex items-center justify-center shadow-sm">
           space
         </button>
         <button type="button" id="${pKey}-submit-btn" data-kb-key="ENTER" data-player="${pKey}"
-          class="kb-key kb-key-submit w-20 sm:w-24 h-9 sm:h-10 rounded-lg border ${submitColor} font-extrabold text-xs flex items-center justify-center shrink-0 shadow ${state[pKey].draft.trim() ? '' : 'opacity-50'}">
+          class="${keyBase} kb-key-submit w-[72px] sm:w-24 h-11 sm:h-12 rounded-xl border ${submitColor} font-extrabold text-xs flex items-center justify-center shrink-0 shadow ${state[pKey].draft.trim() ? '' : 'opacity-50'}">
           Add ↵
         </button>
       </div>
@@ -654,7 +677,7 @@
     const cursorClass = isP2 ? 'idea-cursor idea-cursor-p2' : 'idea-cursor';
 
     return `
-      <section class="player-pane touch-none ${isP2 ? 'rotate-180 pb-[max(0.5rem,env(safe-area-inset-top))]' : 'pb-[max(0.5rem,env(safe-area-inset-bottom))]'} flex-1 min-h-0 flex flex-col justify-end gap-1.5 bg-slate-950 px-2.5 pt-2 relative overflow-hidden">
+      <section class="player-pane touch-none select-none [-webkit-touch-callout:none] ${isP2 ? 'rotate-180 pb-[max(2.25rem,calc(env(safe-area-inset-top)+1rem))]' : 'pb-[max(0.75rem,calc(env(safe-area-inset-bottom)+0.25rem))]'} flex-1 min-h-0 flex flex-col justify-end gap-1.5 bg-slate-950 px-2.5 pt-2 relative overflow-hidden">
         <!-- Player top strip -->
         <div class="flex items-center justify-between gap-2 shrink-0">
           <div class="flex items-center gap-1.5 min-w-0">
@@ -691,7 +714,7 @@
         </div>
 
         <!-- Custom multi-touch keyboard -->
-        <div id="${pKey}-kb" data-layer="${player.kbLayer}" class="flex flex-col gap-1 shrink-0 pt-0.5">
+        <div id="${pKey}-kb" data-layer="${player.kbLayer}" class="flex flex-col gap-1 shrink-0 pt-0.5 touch-none select-none [-webkit-touch-callout:none]">
           ${buildKeyboardInnerHTML(pKey, player.kbLayer)}
         </div>
 
@@ -815,6 +838,8 @@
     const app = document.getElementById('app');
 
     if (state.phase === 'LOBBY') {
+      const mins = clampDurationMinutes(state.durationMinutes);
+      state.durationMinutes = mins;
       const resumeBlock = savedSession
         ? `
           <div class="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 mb-5 flex items-center justify-between gap-3">
@@ -831,8 +856,13 @@
           </div>`
         : '';
 
+      const presetButtons = TIME_PRESETS.map((p) => {
+        const active = p === mins;
+        return `<button type="button" data-time-preset="${p}" class="flex-1 py-1.5 rounded-lg text-xs font-bold cursor-pointer border transition-colors ${active ? 'bg-amber-500 text-slate-950 border-amber-400' : 'bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800'}">${p}m</button>`;
+      }).join('');
+
       app.innerHTML = `
-        <div class="flex-1 flex flex-col max-w-md mx-auto w-full p-5 justify-between overflow-y-auto scrollable-touch safe-top safe-bottom">
+        <div class="flex-1 flex flex-col max-w-md mx-auto w-full p-5 justify-between overflow-y-auto scrollable-touch touch-pan-y safe-top safe-bottom">
           <div class="flex items-center justify-between shrink-0">
             <a href="../" class="inline-flex items-center gap-1.5 text-amber-400 text-sm font-semibold hover:text-amber-300">
               ${ICONS.back}
@@ -841,18 +871,18 @@
             <span class="text-[11px] font-bold uppercase tracking-widest text-slate-500">2P Same Phone</span>
           </div>
 
-          <div class="my-auto py-6 text-center">
+          <div class="my-auto py-5 text-center">
             <div class="w-16 h-16 mx-auto rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center mb-4 shadow-xl">
               ${ICONS.bulb}
             </div>
             <h1 class="text-3xl sm:text-4xl font-extrabold text-white tracking-tight mb-2">Idea Duel</h1>
-            <p class="text-sm text-slate-400 max-w-xs mx-auto mb-6">
-              Sit across from each other with one phone. 5 minutes to type any ideas simultaneously, then rank each other out of 100. Best average score wins!
+            <p id="lobby-desc" class="text-sm text-slate-400 max-w-xs mx-auto mb-5">
+              Sit across from each other with one phone. ${mins} ${mins === 1 ? 'minute' : 'minutes'} to type any ideas simultaneously, then rank each other out of 100. Best average score wins!
             </p>
 
             ${resumeBlock}
 
-            <!-- Split-screen orientation preview -->
+            <!-- Split-screen orientation preview + round timer -->
             <div class="bg-slate-900 border border-slate-800 rounded-3xl p-4 mb-5 space-y-3 text-left">
               <div class="flex items-center gap-3">
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30 shrink-0">TOP ↻</span>
@@ -869,11 +899,24 @@
                   style="touch-action:auto; user-select:text; -webkit-user-select:text;"
                   placeholder="Player 1 (Bottom)" />
               </div>
+              <div class="border-t border-slate-800 pt-3">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Round Time</span>
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" id="time-dec-btn" class="w-7 h-7 rounded-lg bg-slate-950 border border-slate-700 text-slate-200 font-bold text-sm cursor-pointer hover:bg-slate-800 flex items-center justify-center" aria-label="Decrease minutes">−</button>
+                    <span id="lobby-time-label" class="w-14 text-center font-mono font-extrabold text-sm text-amber-400">${mins} min</span>
+                    <button type="button" id="time-inc-btn" class="w-7 h-7 rounded-lg bg-slate-950 border border-slate-700 text-slate-200 font-bold text-sm cursor-pointer hover:bg-slate-800 flex items-center justify-center" aria-label="Increase minutes">+</button>
+                  </div>
+                </div>
+                <div id="lobby-time-presets" class="flex gap-1.5">
+                  ${presetButtons}
+                </div>
+              </div>
             </div>
 
-            <div class="grid grid-cols-3 gap-2 text-[11px] text-slate-400 mb-6">
+            <div class="grid grid-cols-3 gap-2 text-[11px] text-slate-400 mb-5">
               <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5">
-                <div class="font-bold text-amber-400 mb-0.5">5:00</div>
+                <div id="lobby-summary-time" class="font-bold text-amber-400 mb-0.5">${mins}:00</div>
                 <div>Brainstorm</div>
               </div>
               <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5">
@@ -887,12 +930,41 @@
             </div>
 
             <button id="lobby-start-btn" type="button" class="w-full py-4 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-[0.98] text-slate-950 font-extrabold text-base shadow-lg shadow-amber-500/20 cursor-pointer transition-all">
-              Start 5-Minute Duel
+              Start ${mins}-Minute Duel
             </button>
           </div>
           <div class="h-2"></div>
         </div>
       `;
+
+      function updateLobbyTimeUI(nextMins) {
+        const clamped = clampDurationMinutes(nextMins);
+        state.durationMinutes = clamped;
+        state.durationMs = clamped * 60 * 1000;
+        state.remainingMs = state.durationMs;
+
+        const desc = document.getElementById('lobby-desc');
+        if (desc) {
+          desc.textContent = `Sit across from each other with one phone. ${clamped} ${clamped === 1 ? 'minute' : 'minutes'} to type any ideas simultaneously, then rank each other out of 100. Best average score wins!`;
+        }
+        const label = document.getElementById('lobby-time-label');
+        if (label) label.textContent = `${clamped} min`;
+        const summary = document.getElementById('lobby-summary-time');
+        if (summary) summary.textContent = `${clamped}:00`;
+        const startBtn = document.getElementById('lobby-start-btn');
+        if (startBtn) startBtn.textContent = `Start ${clamped}-Minute Duel`;
+
+        document.querySelectorAll('[data-time-preset]').forEach((btn) => {
+          const active = Number(btn.dataset.timePreset) === clamped;
+          btn.className = `flex-1 py-1.5 rounded-lg text-xs font-bold cursor-pointer border transition-colors ${active ? 'bg-amber-500 text-slate-950 border-amber-400' : 'bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800'}`;
+        });
+      }
+
+      document.getElementById('time-dec-btn').addEventListener('click', () => updateLobbyTimeUI(state.durationMinutes - 1));
+      document.getElementById('time-inc-btn').addEventListener('click', () => updateLobbyTimeUI(state.durationMinutes + 1));
+      document.querySelectorAll('[data-time-preset]').forEach((btn) => {
+        btn.addEventListener('click', () => updateLobbyTimeUI(Number(btn.dataset.timePreset)));
+      });
 
       document.getElementById('lobby-start-btn').addEventListener('click', startNewGame);
       const resumeBtn = document.getElementById('lobby-resume-btn');
@@ -911,18 +983,19 @@
     }
 
     if (state.phase === 'COUNTDOWN') {
+      const countdownTimeLabel = formatTime(state.durationMs || DEFAULT_DURATION_MINUTES * 60 * 1000);
       app.innerHTML = `
         <div class="flex-1 flex flex-col justify-between bg-slate-950 p-6">
           <div class="rotate-180 flex-1 flex flex-col items-center justify-center text-center">
             <span class="text-xs font-bold uppercase tracking-widest text-sky-400 mb-2">${escapeHtml(state.p2.name)} · Sit Here</span>
             <div class="text-7xl font-black text-white">${state.countdownNum}</div>
-            <p class="text-xs text-slate-400 mt-2">Type ideas upside down — 5:00 timer</p>
+            <p class="text-xs text-slate-400 mt-2">Type ideas upside down — ${countdownTimeLabel} timer</p>
           </div>
           <div class="h-px bg-slate-800 w-full"></div>
           <div class="flex-1 flex flex-col items-center justify-center text-center">
             <span class="text-xs font-bold uppercase tracking-widest text-amber-400 mb-2">${escapeHtml(state.p1.name)} · Sit Here</span>
             <div class="text-7xl font-black text-white">${state.countdownNum}</div>
-            <p class="text-xs text-slate-400 mt-2">Type ideas simultaneously — 5:00 timer</p>
+            <p class="text-xs text-slate-400 mt-2">Type ideas simultaneously — ${countdownTimeLabel} timer</p>
           </div>
         </div>
       `;
@@ -930,7 +1003,8 @@
     }
 
     if (state.phase === 'PHASE1') {
-      const pct = Math.max(0, Math.min(100, (state.remainingMs / PHASE1_DURATION_MS) * 100));
+      const total = state.durationMs || DEFAULT_DURATION_MINUTES * 60 * 1000;
+      const pct = Math.max(0, Math.min(100, (state.remainingMs / total) * 100));
       const label = formatTime(state.remainingMs);
 
       app.innerHTML = `
@@ -1008,7 +1082,7 @@
     if (state.phase === 'PHASE2') {
       app.innerHTML = `
         <div class="w-full h-full flex flex-col overflow-hidden bg-slate-950">
-          <section id="p2-phase2-pane" class="player-pane touch-none rotate-180 pb-[max(0.625rem,env(safe-area-inset-top))] flex-1 min-h-0 flex flex-col justify-between gap-2 px-3 pt-2.5">
+          <section id="p2-phase2-pane" class="player-pane touch-none rotate-180 pb-[max(1.5rem,calc(env(safe-area-inset-top)+0.75rem))] flex-1 min-h-0 flex flex-col justify-between gap-2 px-3 pt-2.5">
             ${buildPhase2PaneInnerHTML('p2')}
           </section>
 
@@ -1020,7 +1094,7 @@
             <span class="text-[10px] font-bold uppercase tracking-wider text-amber-400">Rank Ideas</span>
           </div>
 
-          <section id="p1-phase2-pane" class="player-pane touch-none pb-[max(0.625rem,env(safe-area-inset-bottom))] flex-1 min-h-0 flex flex-col justify-between gap-2 px-3 pt-2.5">
+          <section id="p1-phase2-pane" class="player-pane touch-none pb-[max(0.75rem,calc(env(safe-area-inset-bottom)+0.25rem))] flex-1 min-h-0 flex flex-col justify-between gap-2 px-3 pt-2.5">
             ${buildPhase2PaneInnerHTML('p1')}
           </section>
         </div>
@@ -1161,20 +1235,83 @@
     setWorkingRating(drag.raterKey, drag.catKey, Math.round(ratio * 25));
   }
 
-  // Delegated multi-touch pointer events
+  function setKeyPressedVisual(btn, pressed) {
+    if (!btn) return;
+    btn.classList.toggle('is-pressed', pressed);
+    btn.classList.toggle('scale-95', pressed);
+    btn.classList.toggle('brightness-125', pressed);
+  }
+
+  function pressKeyPointer(pointerId, kbBtn) {
+    if (activeKeyPointers.has(pointerId)) {
+      releaseKeyPointer(pointerId);
+    }
+    activeKeyPointers.set(pointerId, kbBtn);
+    setKeyPressedVisual(kbBtn, true);
+  }
+
+  function releaseKeyPointer(pointerId) {
+    const kbBtn = activeKeyPointers.get(pointerId);
+    if (!kbBtn) return;
+    activeKeyPointers.delete(pointerId);
+    // Keep visual pressed if another simultaneous pointer is still holding the same key
+    for (const activeBtn of activeKeyPointers.values()) {
+      if (activeBtn === kbBtn) return;
+    }
+    setKeyPressedVisual(kbBtn, false);
+  }
+
+  function clearAllActivePointers() {
+    activeDragPointers.clear();
+    for (const kbBtn of activeKeyPointers.values()) {
+      setKeyPressedVisual(kbBtn, false);
+    }
+    activeKeyPointers.clear();
+  }
+
+  // Delegated multi-touch pointer events (iPhone Safari + desktop)
   function bindGlobalEvents() {
     const app = document.getElementById('app');
 
+    // Prevent iOS Safari double-tap zoom, callout, selection, and gesture stealing on game controls
+    function preventSafariTouchInterference(e) {
+      if (state.phase !== 'PHASE1' && state.phase !== 'PHASE2') return;
+      if (e.target.closest('[data-kb-key]') || e.target.closest('[data-rank-track]')) {
+        e.preventDefault();
+      }
+    }
+
+    app.addEventListener('touchstart', preventSafariTouchInterference, { passive: false });
+    app.addEventListener('touchmove', preventSafariTouchInterference, { passive: false });
+
+    app.addEventListener('contextmenu', (e) => {
+      if ((state.phase === 'PHASE1' || state.phase === 'PHASE2') && (e.target.closest('[data-kb-key]') || e.target.closest('[data-rank-track]'))) {
+        e.preventDefault();
+      }
+    });
+
+    app.addEventListener('selectstart', (e) => {
+      if ((state.phase === 'PHASE1' || state.phase === 'PHASE2') && !e.target.closest('input, textarea')) {
+        e.preventDefault();
+      }
+    });
+
+    document.addEventListener('gesturestart', (e) => {
+      if (state.phase === 'PHASE1' || state.phase === 'PHASE2') {
+        e.preventDefault();
+      }
+    });
+
     app.addEventListener('pointerdown', (e) => {
-      // Custom keyboard keys (multi-touch safe)
+      // Ignore non-primary mouse buttons (allow all touch/pen pointerIds simultaneously)
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+      // Custom keyboard keys (true multi-touch per pointerId for simultaneous 2P typing)
       const kbBtn = e.target.closest('[data-kb-key]');
       if (kbBtn && state.phase === 'PHASE1') {
         e.preventDefault();
-        kbBtn.classList.add('is-pressed');
-        const pKey = kbBtn.dataset.player;
-        const key = kbBtn.dataset.kbKey;
-        handleKeyAction(pKey, key);
-        setTimeout(() => kbBtn.classList.remove('is-pressed'), 90);
+        pressKeyPointer(e.pointerId, kbBtn);
+        handleKeyAction(kbBtn.dataset.player, kbBtn.dataset.kbKey);
         return;
       }
 
@@ -1196,8 +1333,6 @@
         updateTrackFromPointer(drag, e.clientX);
         return;
       }
-
-      // Other buttons (use click below for reliability on drawers/modals, except immediate phase actions)
     });
 
     app.addEventListener('pointermove', (e) => {
@@ -1211,10 +1346,16 @@
       if (activeDragPointers.has(e.pointerId)) {
         activeDragPointers.delete(e.pointerId);
       }
+      if (activeKeyPointers.has(e.pointerId)) {
+        releaseKeyPointer(e.pointerId);
+      }
     }
 
     app.addEventListener('pointerup', endPointer);
     app.addEventListener('pointercancel', endPointer);
+    window.addEventListener('pointerup', endPointer);
+    window.addEventListener('pointercancel', endPointer);
+    window.addEventListener('blur', clearAllActivePointers);
 
     app.addEventListener('click', (e) => {
       const actionBtn = e.target.closest('[data-action]');
