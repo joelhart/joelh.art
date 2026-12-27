@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'joelh-games-v10';
+const CACHE_VERSION = 'joelh-games-v11';
 
 const PRECACHE_URLS = [
   '/',
@@ -34,6 +34,8 @@ const PRECACHE_URLS = [
 
 function normalizePath(pathname) {
   if (pathname === '/games') return '/games/';
+  if (pathname === '/high-country') return '/high-country/';
+  if (pathname === '/terraforge') return '/terraforge/';
   if (pathname === '/games/battleship') return '/games/battleship/';
   if (pathname === '/games/coinpusher') return '/games/coinpusher/';
   if (pathname === '/games/mastermind') return '/games/mastermind/';
