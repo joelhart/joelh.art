@@ -31,7 +31,11 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
       {/* Top Bar */}
       <div className="flex items-start justify-between gap-3">
         {/* Top-left: Health + Clean Unboxed Location/Time Telemetry */}
-        <div className="pointer-events-auto rounded-xl border border-slate-800/90 bg-[#0d1422]/88 backdrop-blur-sm px-3.5 py-2.5 space-y-1.5 min-w-[200px] sm:min-w-[240px]">
+        <div
+          onTouchStart={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+          className="pointer-events-auto rounded-xl border border-slate-800/90 bg-[#0d1422]/88 backdrop-blur-sm px-3.5 py-2.5 space-y-1.5 min-w-[200px] sm:min-w-[240px]"
+        >
           <div className="flex items-center justify-between gap-3 text-xs">
             <span className="font-semibold text-slate-200">Health</span>
             <span className="font-mono-num text-slate-200">
@@ -59,7 +63,11 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         </div>
 
         {/* Top-right: Functional Action Controls */}
-        <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+        <div
+          onTouchStart={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+          className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-2"
+        >
           <button
             type="button"
             onClick={onOpenInventory}
@@ -101,16 +109,32 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
       {/* Bottom Center: Selected Item Label + 9-Slot Hotbar */}
       <div className="flex flex-col items-center gap-1.5 pb-0.5">
-        <div className="text-xs text-slate-200 bg-[#0b101b]/75 px-2.5 py-0.5 rounded-md border border-slate-800/80">
-          <span>{activeDef ? activeDef.name : 'Empty Hand'}</span>
-          {activeDef?.placesTile !== undefined || activeDef?.placesWall !== undefined ? (
-            <span className="text-slate-400"> · Click to place · Right-click to mine</span>
-          ) : activeDef?.category === 'tool' ? (
-            <span className="text-slate-400"> · Hold click to mine</span>
-          ) : null}
-        </div>
+        {snapshot.actionHint ? (
+          <div className="text-xs font-medium text-amber-200 bg-amber-950/85 px-3 py-1 rounded-md border border-amber-500/60">
+            {snapshot.actionHint}
+          </div>
+        ) : (
+          <div className="text-xs text-slate-200 bg-[#0b101b]/75 px-2.5 py-0.5 rounded-md border border-slate-800/80">
+            <span>{activeDef ? activeDef.name : 'Empty Hand'}</span>
+            {activeDef?.placesTile !== undefined || activeDef?.placesWall !== undefined ? (
+              <span className="text-slate-400">
+                {snapshot.touchEnabled
+                  ? ' · Tap air to place · Tap block to mine'
+                  : ' · Click to place · Right-click to mine'}
+              </span>
+            ) : activeDef?.category === 'tool' ? (
+              <span className="text-slate-400">
+                {snapshot.touchEnabled ? ' · Tap or drag blocks to mine' : ' · Hold click to mine'}
+              </span>
+            ) : null}
+          </div>
+        )}
 
-        <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 p-1.5 rounded-xl border border-slate-800 bg-[#0d1422]/92 backdrop-blur-sm max-w-full overflow-x-auto">
+        <div
+          onTouchStart={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+          className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 p-1.5 rounded-xl border border-slate-800 bg-[#0d1422]/92 backdrop-blur-sm max-w-full overflow-x-auto"
+        >
           {Array.from({ length: HOTBAR_SIZE }).map((_, idx) => {
             const slot = snapshot.inventory[idx];
             const selected = snapshot.selectedHotbarIndex === idx;

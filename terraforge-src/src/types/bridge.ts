@@ -55,6 +55,7 @@ export interface HudSnapshot {
   lastSavedAt: number | null;
   saveStatus: 'idle' | 'saving' | 'saved' | 'error';
   activeTargetLabel: string | null;
+  actionHint: string | null;
 }
 
 export interface CreateWorldOptions {

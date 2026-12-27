@@ -50,6 +50,9 @@ export class SandboxScene extends Phaser.Scene {
   private hasMouseMoved = false;
 
   private activeTouchGoalTile: { tx: number; ty: number; action: 'mine' | 'place' | 'move' } | null = null;
+  private activeTouchPointerId: number | null = null;
+  private pinchActive = false;
+  private lastTouchDragTile: { tx: number; ty: number } | null = null;
   private readonly pathfinder = new TouchPathfinder();
   private readonly debris: DebrisParticle[] = [];
   private pinchStartDist = 0;
@@ -155,10 +158,12 @@ export class SandboxScene extends Phaser.Scene {
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
       this.pointerScreenX = pointer.x;
       this.pointerScreenY = pointer.y;
-      this.hasMouseMoved = true;
+      if (!pointer.wasTouch) {
+        this.hasMouseMoved = true;
+      }
 
-      // Pinch zoom tracking
-      if (this.input.pointer1.isDown && this.input.pointer2.isDown) {
+      // Pinch zoom tracking (only when initiated on canvas)
+      if (this.pinchActive && this.input.pointer1.isDown && this.input.pointer2.isDown) {
         const dist = Phaser.Math.Distance.Between(
           this.input.pointer1.x,
           this.input.pointer1.y,
@@ -169,18 +174,33 @@ export class SandboxScene extends Phaser.Scene {
           const scale = dist / this.pinchStartDist;
           this.bridge.setZoom(this.pinchStartZoom * scale);
         }
+        return;
+      }
+
+      // Drag-to-mine or drag-to-place with single touch finger on canvas
+      if (
+        pointer.wasTouch &&
+        !this.pinchActive &&
+        pointer.isDown &&
+        pointer.id === this.activeTouchPointerId &&
+        !this.bridge.isUiModalOpen()
+      ) {
+        this.handleTouchWorldTap(pointer, true);
       }
     });
 
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       if (this.bridge.isUiModalOpen()) return;
+      if (pointer.downElement && pointer.downElement !== this.game.canvas) return;
 
       this.pointerScreenX = pointer.x;
       this.pointerScreenY = pointer.y;
-      this.hasMouseMoved = true;
 
-      // Multi-touch pinch initialization
-      if (this.input.pointer1.isDown && this.input.pointer2.isDown) {
+      // Multi-touch pinch initialization (only on canvas touch pointers)
+      if (pointer.wasTouch && this.input.pointer1.isDown && this.input.pointer2.isDown) {
+        this.pinchActive = true;
+        this.activeTouchPointerId = null;
+        this.lastTouchDragTile = null;
         this.pinchStartDist = Phaser.Math.Distance.Between(
           this.input.pointer1.x,
           this.input.pointer1.y,
@@ -192,11 +212,15 @@ export class SandboxScene extends Phaser.Scene {
       }
 
       if (pointer.wasTouch) {
+        this.pinchActive = false;
+        this.activeTouchPointerId = pointer.id;
+        this.lastTouchDragTile = null;
         this.bridge.enableTouchMode();
-        this.handleTouchWorldTap(pointer);
+        this.handleTouchWorldTap(pointer, false);
         return;
       }
 
+      this.hasMouseMoved = true;
       if (pointer.rightButtonDown()) {
         this.pointerDownRight = true;
       } else {
@@ -207,13 +231,20 @@ export class SandboxScene extends Phaser.Scene {
     this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
       if (pointer.wasTouch) {
         this.pinchStartDist = 0;
+        if (!this.input.pointer1.isDown && !this.input.pointer2.isDown) {
+          this.pinchActive = false;
+        }
+        if (pointer.id === this.activeTouchPointerId) {
+          this.activeTouchPointerId = null;
+          this.lastTouchDragTile = null;
+        }
         this.pointerDownLeft = false;
         this.pointerDownRight = false;
         return;
       }
       if (!pointer.leftButtonDown()) this.pointerDownLeft = false;
       if (!pointer.rightButtonDown()) this.pointerDownRight = false;
-      if (!this.pointerDownLeft && !this.pointerDownRight) {
+      if (!this.pointerDownLeft && !this.pointerDownRight && !this.activeTouchGoalTile) {
         this.bridge.simulation.clearMining();
       }
     });
@@ -229,55 +260,100 @@ export class SandboxScene extends Phaser.Scene {
     });
   }
 
-  private handleTouchWorldTap(pointer: Phaser.Input.Pointer): void {
+  private handleTouchWorldTap(pointer: Phaser.Input.Pointer, isDrag: boolean): void {
     const sim = this.bridge.simulation;
     const worldPt = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
     const tx = Math.floor(worldPt.x / TILE_SIZE);
     const ty = Math.floor(worldPt.y / TILE_SIZE);
     if (!sim.world.inBounds(tx, ty)) return;
 
+    if (isDrag && this.lastTouchDragTile && this.lastTouchDragTile.tx === tx && this.lastTouchDragTile.ty === ty) {
+      return;
+    }
+    this.lastTouchDragTile = { tx, ty };
+
     const tileId = sim.world.getTile(tx, ty);
     const mode = sim.touchMode;
     const activeDef = sim.getActiveItemDef();
     const holdingPlaceable = Boolean(activeDef && (activeDef.placesTile !== undefined || activeDef.placesWall !== undefined));
+    const wantsWall = activeDef?.placesWall !== undefined;
 
-    let intended: 'mine' | 'place' | 'move' = 'move';
     if (mode === 'mine') {
-      intended = tileId !== TileId.Air ? 'mine' : 'move';
-    } else if (mode === 'place') {
-      intended = holdingPlaceable ? 'place' : 'move';
-    } else {
-      // Auto mode: tap block -> mine; tap empty tile -> place if holding placeable & adjacent, otherwise move
       if (tileId !== TileId.Air) {
-        intended = 'mine';
-      } else if (holdingPlaceable && sim.isTileInReach(tx, ty) && sim.canPlaceAt(tx, ty).valid) {
-        intended = 'place';
-      } else {
-        intended = 'move';
-      }
-    }
-
-    if (intended === 'place') {
-      if (sim.placeAt(tx, ty)) {
-        this.bridge.emitSnapshot(true);
+        this.activeTouchGoalTile = { tx, ty, action: 'mine' };
+        if (!sim.isTileInReach(tx, ty) && !isDrag) {
+          this.pathfinder.setGoal(tx, ty, 4.0);
+        } else if (sim.isTileInReach(tx, ty)) {
+          this.pathfinder.clear();
+        }
+      } else if (!isDrag) {
+        this.activeTouchGoalTile = { tx, ty, action: 'move' };
+        this.pathfinder.setGoal(tx, ty, 0.75);
       }
       return;
     }
 
-    if (intended === 'mine') {
+    if (mode === 'place') {
+      if (!holdingPlaceable) {
+        if (!isDrag) {
+          this.bridge.setActionHint('Select a block, platform, or torch in hotbar');
+        }
+        return;
+      }
+
       if (sim.isTileInReach(tx, ty)) {
-        this.activeTouchGoalTile = { tx, ty, action: 'mine' };
-        this.pointerDownLeft = true;
-      } else {
-        this.activeTouchGoalTile = { tx, ty, action: 'mine' };
-        this.pathfinder.setGoal(tx, ty, 3.5);
+        const check = sim.canPlaceAt(tx, ty);
+        if (check.valid) {
+          if (sim.placeAt(tx, ty)) {
+            this.bridge.setActionHint(null);
+            this.bridge.emitSnapshot(true);
+          }
+        } else if (!isDrag && check.reason) {
+          this.bridge.setActionHint(check.reason);
+        }
+      } else if (!isDrag) {
+        this.activeTouchGoalTile = { tx, ty, action: 'place' };
+        this.pathfinder.setGoal(tx, ty, 4.2);
       }
       return;
     }
 
-    // Move to tapped sky/ground tile
-    this.activeTouchGoalTile = { tx, ty, action: 'move' };
-    this.pathfinder.setGoal(tx, ty, 0.75);
+    // Smart ('auto') mode
+    if (tileId !== TileId.Air) {
+      this.activeTouchGoalTile = { tx, ty, action: 'mine' };
+      if (!sim.isTileInReach(tx, ty) && !isDrag) {
+        this.pathfinder.setGoal(tx, ty, 4.0);
+      } else if (sim.isTileInReach(tx, ty)) {
+        this.pathfinder.clear();
+      }
+      return;
+    }
+
+    if (holdingPlaceable) {
+      if (sim.isTileInReach(tx, ty)) {
+        const check = sim.canPlaceAt(tx, ty);
+        if (check.valid) {
+          if (sim.placeAt(tx, ty)) {
+            this.bridge.setActionHint(null);
+            this.bridge.emitSnapshot(true);
+          }
+          return;
+        }
+        if (!isDrag && sim.world.hasPlacementSupport(tx, ty, wantsWall)) {
+          if (check.reason) this.bridge.setActionHint(check.reason);
+          return;
+        }
+      } else if (!isDrag && sim.world.hasPlacementSupport(tx, ty, wantsWall)) {
+        this.activeTouchGoalTile = { tx, ty, action: 'place' };
+        this.pathfinder.setGoal(tx, ty, 4.2);
+        return;
+      }
+    }
+
+    if (!isDrag) {
+      this.activeTouchGoalTile = { tx, ty, action: 'move' };
+      this.pathfinder.setGoal(tx, ty, 0.75);
+    }
   }
 
   public update(time: number, delta: number): void {
@@ -373,7 +449,7 @@ export class SandboxScene extends Phaser.Scene {
   private processWorldInteraction(dt: number): void {
     const sim = this.bridge.simulation;
 
-    // Touch approach-and-mine completion
+    // Touch approach-and-mine / approach-and-place completion
     if (this.activeTouchGoalTile?.action === 'mine') {
       const { tx, ty } = this.activeTouchGoalTile;
       if (sim.world.getTile(tx, ty) === TileId.Air) {
@@ -387,6 +463,29 @@ export class SandboxScene extends Phaser.Scene {
           this.activeTouchGoalTile = null;
         }
         return;
+      } else if (!this.pathfinder.hasGoal()) {
+        this.activeTouchGoalTile = null;
+        sim.clearMining();
+        this.bridge.setActionHint('Cannot reach block');
+      }
+    } else if (this.activeTouchGoalTile?.action === 'place') {
+      const { tx, ty } = this.activeTouchGoalTile;
+      if (sim.isTileInReach(tx, ty)) {
+        this.pathfinder.clear();
+        const check = sim.canPlaceAt(tx, ty);
+        if (check.valid) {
+          if (sim.placeAt(tx, ty)) {
+            this.bridge.setActionHint(null);
+            this.bridge.emitSnapshot(true);
+          }
+        } else if (check.reason) {
+          this.bridge.setActionHint(check.reason);
+        }
+        this.activeTouchGoalTile = null;
+        return;
+      } else if (!this.pathfinder.hasGoal()) {
+        this.activeTouchGoalTile = null;
+        this.bridge.setActionHint('Cannot reach spot');
       }
     }
 
@@ -469,9 +568,24 @@ export class SandboxScene extends Phaser.Scene {
       this.crackSprite.setVisible(false);
     }
 
-    // Tile hover cursor
+    // Tile hover / touch target highlight
     this.cursorGfx.clear();
-    if (!this.hasMouseMoved || this.bridge.isUiModalOpen()) {
+    if (this.bridge.isUiModalOpen()) {
+      this.bridge.setActiveTargetLabel(null);
+      return;
+    }
+
+    if (!this.hasMouseMoved) {
+      if (this.activeTouchGoalTile) {
+        const { tx, ty, action } = this.activeTouchGoalTile;
+        const borderColor = action === 'mine' ? 0xfbbf24 : action === 'place' ? 0x38bdf8 : 0x94a3b8;
+        const px = tx * TILE_SIZE;
+        const py = ty * TILE_SIZE;
+        this.cursorGfx.fillStyle(borderColor, 0.16);
+        this.cursorGfx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+        this.cursorGfx.lineStyle(1, borderColor, 0.85);
+        this.cursorGfx.strokeRect(px + 0.5, py + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
+      }
       this.bridge.setActiveTargetLabel(null);
       return;
     }

@@ -18,7 +18,11 @@ export const TouchControls: React.FC<TouchControlsProps> = ({ bridge, touchMode,
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-[74px] sm:bottom-[82px] z-20 flex items-end justify-between px-3 sm:px-6">
       {/* Bottom-Left: Left / Down / Right Movement Pad */}
-      <div className="pointer-events-auto flex items-center gap-1.5">
+      <div
+        onTouchStart={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
+        className="pointer-events-auto flex items-center gap-1.5 touch-none select-none"
+      >
         <button
           type="button"
           onPointerDown={() => bridge.setVirtualDirectional({ left: true })}
@@ -55,7 +59,11 @@ export const TouchControls: React.FC<TouchControlsProps> = ({ bridge, touchMode,
       </div>
 
       {/* Bottom-Right: Tap Mode + Zoom + Jump */}
-      <div className="pointer-events-auto flex flex-col items-end gap-2">
+      <div
+        onTouchStart={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
+        className="pointer-events-auto flex flex-col items-end gap-2 touch-none select-none"
+      >
         <div className="flex items-center gap-1 p-1 rounded-lg border border-slate-800 bg-[#0d1422]/88">
           {modeOptions.map((opt) => (
             <button

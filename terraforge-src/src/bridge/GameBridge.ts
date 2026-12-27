@@ -32,6 +32,8 @@ export class GameBridge {
   private touchEnabled = false;
   private saveStatus: HudSnapshot['saveStatus'] = 'idle';
   private activeTargetLabel: string | null = null;
+  private actionHint: string | null = null;
+  private actionHintTimer: number | null = null;
   private autosaveTimer: number | null = null;
 
   constructor(simulation: GameSimulation) {
@@ -74,6 +76,10 @@ export class GameBridge {
       pixelArt: true,
       antialias: false,
       roundPixels: true,
+      input: {
+        windowEvents: false,
+        activePointers: 3,
+      },
       scale: {
         mode: Phaser.Scale.RESIZE,
         autoCenter: Phaser.Scale.NO_CENTER,
@@ -91,6 +97,10 @@ export class GameBridge {
     if (this.autosaveTimer !== null) {
       window.clearInterval(this.autosaveTimer);
       this.autosaveTimer = null;
+    }
+    if (this.actionHintTimer !== null) {
+      window.clearTimeout(this.actionHintTimer);
+      this.actionHintTimer = null;
     }
     if (this.game) {
       this.game.destroy(true);
@@ -128,6 +138,7 @@ export class GameBridge {
       lastSavedAt: sim.lastSavedAt,
       saveStatus: this.saveStatus,
       activeTargetLabel: this.activeTargetLabel,
+      actionHint: this.actionHint,
     };
   }
 
@@ -223,6 +234,22 @@ export class GameBridge {
 
   public setActiveTargetLabel(label: string | null): void {
     this.activeTargetLabel = label;
+  }
+
+  public setActionHint(hint: string | null): void {
+    if (this.actionHintTimer !== null) {
+      window.clearTimeout(this.actionHintTimer);
+      this.actionHintTimer = null;
+    }
+    this.actionHint = hint;
+    if (hint) {
+      this.actionHintTimer = window.setTimeout(() => {
+        this.actionHint = null;
+        this.actionHintTimer = null;
+        this.emitSnapshot(true);
+      }, 1800);
+    }
+    this.emitSnapshot(true);
   }
 
   public async saveNow(): Promise<void> {
