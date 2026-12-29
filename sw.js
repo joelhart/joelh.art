@@ -36,6 +36,7 @@ function normalizePath(pathname) {
   if (pathname === '/games') return '/games/';
   if (pathname === '/high-country') return '/high-country/';
   if (pathname === '/terraforge') return '/terraforge/';
+  if (pathname === '/deepworks') return '/deepworks/';
   if (pathname === '/games/battleship') return '/games/battleship/';
   if (pathname === '/games/coinpusher') return '/games/coinpusher/';
   if (pathname === '/games/mastermind') return '/games/mastermind/';
