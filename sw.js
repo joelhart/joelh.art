@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'joelh-games-v11';
+const CACHE_VERSION = 'joelh-games-v12';
 
 const PRECACHE_URLS = [
   '/',
