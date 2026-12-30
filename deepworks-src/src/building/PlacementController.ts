@@ -10,7 +10,6 @@ import type { DropManager } from '../world/DropManager';
 import type { WorldManager } from '../world/WorldManager';
 import type { PlacedWorldObject } from './PlacedObjectManager';
 import {
-  MAX_BUILDING_REACH_TILES,
   validateBuildingPlacement,
   type PlacementValidationResult,
 } from './PlacementValidator';
@@ -20,7 +19,7 @@ export type PlacementActivationSource = 'none' | 'hotbar' | 'menu';
 
 export interface AffordabilityStatus {
   canAfford: boolean;
-  method: 'item' | 'materials' | 'none';
+  method: 'item' | 'materials' | 'unlimited' | 'none';
   itemCount: number;
   requirements: Array<{
     itemId: string;
@@ -44,7 +43,7 @@ export interface ExecutePlacementResult {
   reason?: string;
   object?: PlacedWorldObject;
   def?: BuildingDefinition;
-  paymentMethod?: 'item' | 'materials';
+  paymentMethod?: 'item' | 'materials' | 'unlimited';
 }
 
 export interface ExecuteDismantleResult {
@@ -152,7 +151,11 @@ export class PlacementController {
     return this.rotation;
   }
 
-  getAffordability(player: Player, buildingId: string): AffordabilityStatus {
+  getAffordability(
+    player: Player,
+    buildingId: string,
+    unlimitedResources = false
+  ): AffordabilityStatus {
     const def = getBuildingDef(buildingId);
     if (!def) {
       return { canAfford: false, method: 'none', itemCount: 0, requirements: [] };
@@ -165,6 +168,16 @@ export class PlacementController {
       required: req.quantity,
       available: player.inventory.countItem(req.itemId),
     }));
+
+    if (unlimitedResources) {
+      return {
+        canAfford: true,
+        method: 'unlimited',
+        itemCount,
+        requirements,
+      };
+    }
+
     const hasRawMaterials =
       requirements.length > 0 && requirements.every((r) => r.available >= r.required);
 
@@ -192,7 +205,11 @@ export class PlacementController {
     };
   }
 
-  inspectPlacement(world: WorldManager, player: Player): PlacementInspection | null {
+  inspectPlacement(
+    world: WorldManager,
+    player: Player,
+    unlimitedResources = false
+  ): PlacementInspection | null {
     if (this.mode !== 'place' || !this.selectedBuildingId) return null;
     const def = getBuildingDef(this.selectedBuildingId);
     if (!def) return null;
@@ -203,9 +220,9 @@ export class PlacementController {
       this.anchorTy,
       this.rotation,
       world,
-      player
+      null
     );
-    const affordability = this.getAffordability(player, def.id);
+    const affordability = this.getAffordability(player, def.id, unlimitedResources);
     return {
       def,
       anchorTx: this.anchorTx,
@@ -216,8 +233,12 @@ export class PlacementController {
     };
   }
 
-  tryConfirmPlacement(world: WorldManager, player: Player): ExecutePlacementResult {
-    const info = this.inspectPlacement(world, player);
+  tryConfirmPlacement(
+    world: WorldManager,
+    player: Player,
+    unlimitedResources = false
+  ): ExecutePlacementResult {
+    const info = this.inspectPlacement(world, player, unlimitedResources);
     if (!info) {
       return { ok: false, reason: 'No placeable structure selected.' };
     }
@@ -229,8 +250,10 @@ export class PlacementController {
     }
 
     // Consume cost atomically ONLY after validation succeeds
-    let paymentMethod: 'item' | 'materials' = 'item';
-    if (info.affordability.method === 'item') {
+    let paymentMethod: 'item' | 'materials' | 'unlimited' = 'item';
+    if (info.affordability.method === 'unlimited') {
+      paymentMethod = 'unlimited';
+    } else if (info.affordability.method === 'item') {
       const selectedStack = player.getSelectedHotbarStack();
       if (selectedStack && selectedStack.itemId === info.def.id) {
         player.inventory.removeFromSlot(player.selectedHotbarIndex, 1);
@@ -255,6 +278,12 @@ export class PlacementController {
     if (!obj) {
       return { ok: false, reason: 'Failed registering structure in world.' };
     }
+    if (info.def.rules.machineType) {
+      world.machineManager.registerFromPlacedObject(obj);
+    }
+    world.logistics.syncObjectAdded(obj);
+    world.power.syncObjectAdded(obj);
+    world.fluids.syncObjectAdded(obj);
 
     return {
       ok: true,
@@ -268,7 +297,7 @@ export class PlacementController {
     tx: number,
     ty: number,
     world: WorldManager,
-    player: Player
+    _player?: Player | null
   ): {
     target: PlacedWorldObject | null;
     inReach: boolean;
@@ -279,26 +308,12 @@ export class PlacementController {
     if (!obj) {
       return { target: null, inReach: false, canDismantle: false, reason: null };
     }
-    const tilePx = world.getConfig().tileSizePx;
-    const chest = player.getChestPosition();
-    const nearest = world.placedObjects.findNearestObject(
-      chest.x,
-      chest.y,
-      tilePx,
-      MAX_BUILDING_REACH_TILES * tilePx,
-      (candidate) => candidate.id === obj.id
-    );
-    if (!nearest) {
-      return {
-        target: obj,
-        inReach: false,
-        canDismantle: false,
-        reason: 'Move closer to dismantle structure.',
-      };
-    }
 
     const def = getBuildingDef(obj.buildingId);
-    if (def?.rules.requiresEmptyContainerToDismantle && obj.container?.hasAnyItems()) {
+    if (
+      def?.rules.requiresEmptyContainerToDismantle &&
+      (obj.container?.hasAnyItems() || world.machineManager.hasAnyStoredItems(obj.id))
+    ) {
       return {
         target: obj,
         inReach: true,
@@ -339,6 +354,18 @@ export class PlacementController {
     if (!rem.ok || !rem.removed) {
       return { ok: false, reason: rem.reason ?? 'Unable to remove structure.' };
     }
+    if (def.rules.machineType) {
+      world.machineManager.unregister(check.target.id);
+    }
+    const transitItems = world.logistics.syncObjectRemoved(check.target.id);
+    for (const ti of transitItems) {
+      player.inventory.addItem(ti.itemId, 1);
+    }
+    const recoveredFuel = world.power.syncObjectRemoved(check.target.id);
+    for (const rf of recoveredFuel) {
+      player.inventory.addItem(rf.itemId, rf.quantity);
+    }
+    world.fluids.syncObjectRemoved(check.target.id);
 
     const tilePx = world.getConfig().tileSizePx;
     const dropX = check.target.tx * tilePx + tilePx * 0.5;

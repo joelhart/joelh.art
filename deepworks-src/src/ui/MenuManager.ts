@@ -194,17 +194,17 @@ export class MenuManager {
 
       const h2 = document.createElement('h2');
       h2.className = 'dw-display text-base font-semibold text-white';
-      h2.textContent = 'Procedural Underground Worlds';
+      h2.textContent = 'Characterless Underground Factory';
 
       const desc = document.createElement('p');
       desc.className = 'text-slate-400 leading-relaxed';
       desc.textContent =
-        'Deterministic seed-driven geology, interconnected cave systems, eight subterranean biomes, multi-chunk ore veins, and persistent world saves.';
+        'Command excavation orders, scan eight subterranean biomes, automate conveyors, power grids, pipelines, defenses, and a six-tier research tree.';
 
       const meta = document.createElement('div');
       meta.className = 'pt-1 text-[11px] text-slate-400';
       const caps = this.app.rendering.getCapabilities();
-      meta.textContent = `${caps.backend} Renderer · Landscape Layout · Single-Player`;
+      meta.textContent = `${caps.backend} Renderer · Active-Play Simulation · Local IndexedDB Saves`;
 
       rightOverview.append(h2, desc, meta);
       container.append(menuColumn, rightOverview);
@@ -648,18 +648,152 @@ export class MenuManager {
       void this.app.updateSettings(settings);
     };
 
+    const unlimitedControl = document.createElement('div');
+    unlimitedControl.className = 'flex flex-col items-end gap-1';
+
+    if (settings.unlimitedResourcesUnlocked) {
+      const unlimBtn = document.createElement('button');
+      unlimBtn.type = 'button';
+      unlimBtn.className = settings.unlimitedResourcesEnabled
+        ? 'rounded-lg border border-amber-400 bg-amber-500/25 px-3 py-1.5 text-xs font-semibold text-amber-200 cursor-pointer min-h-[38px] whitespace-nowrap'
+        : 'dw-btn-secondary rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer min-h-[38px] whitespace-nowrap';
+      unlimBtn.textContent = settings.unlimitedResourcesEnabled ? 'Unlimited: ON' : 'Unlimited: OFF';
+      unlimBtn.onclick = () => {
+        void this.app.toggleUnlimitedResources().then(() => {
+          this.app.audio.playUiConfirm();
+          this.render();
+        });
+      };
+      unlimitedControl.appendChild(unlimBtn);
+    } else {
+      const lockRow = document.createElement('div');
+      lockRow.className = 'flex items-center gap-1.5';
+      const pwdInput = document.createElement('input');
+      pwdInput.type = 'password';
+      pwdInput.placeholder = 'Password';
+      pwdInput.className =
+        'w-28 rounded-lg border border-slate-700 bg-[#0c0f14] px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-amber-400 min-h-[38px]';
+      const unlockBtn = document.createElement('button');
+      unlockBtn.type = 'button';
+      unlockBtn.className =
+        'dw-btn-secondary rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer min-h-[38px] whitespace-nowrap';
+      unlockBtn.textContent = 'Unlock';
+
+      const errNote = document.createElement('div');
+      errNote.className = 'hidden text-[11px] text-rose-400';
+
+      const tryUnlock = (): void => {
+        void this.app.unlockUnlimitedResources(pwdInput.value).then((ok) => {
+          if (ok) {
+            this.app.audio.playUiConfirm();
+            this.render();
+          } else {
+            errNote.textContent = 'Incorrect password';
+            errNote.classList.remove('hidden');
+          }
+        });
+      };
+
+      unlockBtn.onclick = tryUnlock;
+      pwdInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') tryUnlock();
+      });
+
+      lockRow.append(pwdInput, unlockBtn);
+      unlimitedControl.append(lockRow, errNote);
+    }
+
+    const makeSlider = (
+      label: string,
+      value: number,
+      onChange: (nextVal: number) => void
+    ): HTMLElement => {
+      const wrap = document.createElement('div');
+      wrap.className = 'flex items-center gap-2';
+      const slider = document.createElement('input');
+      slider.type = 'range';
+      slider.min = '0';
+      slider.max = '100';
+      slider.step = '5';
+      slider.value = String(Math.round(value * 100));
+      slider.setAttribute('aria-label', label);
+      slider.className = 'w-24 sm:w-28 accent-amber-400 cursor-pointer';
+      const readout = document.createElement('span');
+      readout.className = 'dw-mono text-[11px] text-slate-300 w-9 text-right';
+      readout.textContent = `${slider.value}%`;
+      slider.oninput = () => {
+        readout.textContent = `${slider.value}%`;
+        onChange(parseInt(slider.value, 10) / 100);
+      };
+      wrap.append(slider, readout);
+      return wrap;
+    };
+
+    const controlsGuide = document.createElement('div');
+    controlsGuide.className =
+      'mt-2 rounded-lg border border-slate-800 bg-[#0d1118] p-3 space-y-1.5 text-[11px] text-slate-300';
+    const guideTitle = document.createElement('div');
+    guideTitle.className = 'text-xs font-semibold text-amber-300';
+    guideTitle.textContent = 'Controls & Field Guide';
+    const guideDesktop = document.createElement('div');
+    guideDesktop.textContent =
+      'Desktop: Drag or WASD/Arrows pan · Scroll zoom · V Select · G Excavate · F Scan · B Build · X Clear · R Rotate · T Tech · K Factory · P Blueprints · U Grid · J Env · N/O/Z Overlays · Esc Close.';
+    const guideMobile = document.createElement('div');
+    guideMobile.className = 'text-slate-400';
+    guideMobile.textContent =
+      'Mobile: Two-finger pan & pinch zoom · Tap to inspect/interact · Drag in Excavate or belt/pipe/cable modes to queue runs · Confirm buttons sit pinned in the action bar.';
+    controlsGuide.append(guideTitle, guideDesktop, guideMobile);
+
     body.append(
       makeRow('Renderer Preference', `Active backend: ${caps.backend} · Reload to switch backend`, rendererSel),
       makeRow('Default Camera Zoom', 'Applies to world exploration camera', zoomWrap),
-      makeRow('Touch Controls', 'On-screen thumb controls in world view', touchSel),
-      makeRow('Touch Pad Layout', 'Ergonomic placement for mobile/tablet', layoutSel),
-      makeRow('Audio Output', 'UI & game sound channels', muteBtn),
+      makeRow('Touch Controls', 'Direct tap, drag-pan & pinch-to-zoom gestures', touchSel),
+      makeRow('Touch Pad Layout', 'Mobile interface arrangement preset', layoutSel),
+      makeRow('Audio Output', 'Master mute toggle', muteBtn),
+      makeRow(
+        'Master Volume',
+        'Scales all audio channels',
+        makeSlider('Master Volume', settings.masterVolume, (v) => {
+          settings.masterVolume = v;
+          void this.app.updateSettings(settings);
+        })
+      ),
+      makeRow(
+        'Sound Effects',
+        'Mining, building, scanning & UI ticks',
+        makeSlider('Sound Effects Volume', settings.sfxVolume, (v) => {
+          settings.sfxVolume = v;
+          void this.app.updateSettings(settings);
+        })
+      ),
+      makeRow(
+        'Cave Ambience',
+        'Biome-tuned subterranean resonance',
+        makeSlider('Cave Ambience Volume', settings.ambientVolume, (v) => {
+          settings.ambientVolume = v;
+          void this.app.updateSettings(settings);
+        })
+      ),
+      makeRow(
+        'Music Volume',
+        'Atmospheric underground pulses',
+        makeSlider('Music Volume', settings.musicVolume, (v) => {
+          settings.musicVolume = v;
+          void this.app.updateSettings(settings);
+        })
+      ),
       makeRow('Motion Preference', 'Respects reduced motion settings', motionBtn),
       makeRow(
         'Developer World Inspector',
         'Optional debug overlays, seed regen & block test tools (F9)',
         devBtn
-      )
+      ),
+      makeRow(
+        'Unlimited Resources (Testing)',
+        'Free crafting, free building placement & Dev Grant ×10 button',
+        unlimitedControl
+      ),
+      controlsGuide
     );
   }
 }

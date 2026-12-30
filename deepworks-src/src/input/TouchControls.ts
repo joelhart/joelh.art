@@ -8,12 +8,27 @@ interface TrackedTouch {
   y: number;
 }
 
+export interface GestureEventPayload {
+  startX: number;
+  startY: number;
+  currentX: number;
+  currentY: number;
+  deltaX: number;
+  deltaY: number;
+  source: 'touch' | 'keyboard-mouse';
+}
+
 export interface TouchControlCallbacks {
   onActionTriggered: (action: InputAction) => void;
-  onPinchZoomRatio: (ratio: number) => void;
-  onPanDrag: (delta: Vec2) => void;
+  onPinchZoomAtPoint: (ratio: number, midScreenX: number, midScreenY: number) => void;
+  onTwoFingerPan?: (deltaX: number, deltaY: number) => void;
+  onDragStart: (payload: GestureEventPayload) => void;
+  onDragMove: (payload: GestureEventPayload) => void;
+  onDragEnd: (payload: GestureEventPayload, wasTap: boolean) => void;
   onSourceUsed: () => void;
 }
+
+const TAP_THRESHOLD_PX = 10;
 
 export class TouchControls {
   private readonly callbacks: TouchControlCallbacks;
@@ -30,7 +45,13 @@ export class TouchControls {
   private lastScreenX = 0;
   private lastScreenY = 0;
   private lastPinchDistance: number | null = null;
+  private lastPinchMidX: number | null = null;
+  private lastPinchMidY: number | null = null;
   private activeSingleTouchId: number | null = null;
+  private dragStartX = 0;
+  private dragStartY = 0;
+  private dragMoved = false;
+  private multiTouchOccurred = false;
 
   constructor(callbacks: TouchControlCallbacks) {
     this.callbacks = callbacks;
@@ -64,6 +85,10 @@ export class TouchControls {
     this.activeTouches.clear();
     this.activeSingleTouchId = null;
     this.lastPinchDistance = null;
+    this.lastPinchMidX = null;
+    this.lastPinchMidY = null;
+    this.dragMoved = false;
+    this.multiTouchOccurred = false;
     this.virtualHorizontal = 0;
     this.virtualVertical = 0;
     this.virtualJumpHeld = false;
@@ -131,7 +156,7 @@ export class TouchControls {
     };
   }
 
-  private toCanvasCoords(touch: Touch): { x: number; y: number } {
+  private toCanvasCoords(touch: Touch): Vec2 {
     if (!this.targetCanvas) return { x: touch.clientX, y: touch.clientY };
     const rect = this.targetCanvas.getBoundingClientRect();
     return {
@@ -157,10 +182,28 @@ export class TouchControls {
       const first = this.activeTouches.values().next().value;
       this.activeSingleTouchId = first ? first.id : null;
       this.lastPinchDistance = null;
-      this.callbacks.onActionTriggered('primary-action');
+      this.dragMoved = false;
+      this.multiTouchOccurred = false;
+      if (first) {
+        this.dragStartX = first.x;
+        this.dragStartY = first.y;
+        this.callbacks.onDragStart({
+          startX: first.x,
+          startY: first.y,
+          currentX: first.x,
+          currentY: first.y,
+          deltaX: 0,
+          deltaY: 0,
+          source: 'touch',
+        });
+      }
     } else if (this.activeTouches.size >= 2) {
+      this.multiTouchOccurred = true;
       this.activeSingleTouchId = null;
-      this.lastPinchDistance = this.measureTwoTouchDistance();
+      const pinch = this.measureTwoTouch();
+      this.lastPinchDistance = pinch.distance;
+      this.lastPinchMidX = pinch.midX;
+      this.lastPinchMidY = pinch.midY;
     }
   };
 
@@ -184,39 +227,90 @@ export class TouchControls {
     }
 
     if (this.activeTouches.size >= 2) {
-      const currentDist = this.measureTwoTouchDistance();
-      if (this.lastPinchDistance && this.lastPinchDistance > 12 && currentDist > 12) {
-        this.callbacks.onPinchZoomRatio(currentDist / this.lastPinchDistance);
+      const pinch = this.measureTwoTouch();
+      if (this.lastPinchMidX !== null && this.lastPinchMidY !== null) {
+        const mdx = pinch.midX - this.lastPinchMidX;
+        const mdy = pinch.midY - this.lastPinchMidY;
+        if (Math.abs(mdx) > 0.1 || Math.abs(mdy) > 0.1) {
+          this.callbacks.onTwoFingerPan?.(mdx, mdy);
+        }
       }
-      this.lastPinchDistance = currentDist;
-    } else if (this.activeTouches.size === 1 && (Math.abs(singleDeltaX) > 0 || Math.abs(singleDeltaY) > 0)) {
-      this.callbacks.onPanDrag({ x: singleDeltaX, y: singleDeltaY });
+      if (this.lastPinchDistance && this.lastPinchDistance > 12 && pinch.distance > 12) {
+        this.callbacks.onPinchZoomAtPoint(pinch.distance / this.lastPinchDistance, pinch.midX, pinch.midY);
+      }
+      this.lastPinchDistance = pinch.distance;
+      this.lastPinchMidX = pinch.midX;
+      this.lastPinchMidY = pinch.midY;
+    } else if (
+      this.activeTouches.size === 1 &&
+      !this.multiTouchOccurred &&
+      (Math.abs(singleDeltaX) > 0 || Math.abs(singleDeltaY) > 0)
+    ) {
+      if (Math.hypot(this.lastScreenX - this.dragStartX, this.lastScreenY - this.dragStartY) >= TAP_THRESHOLD_PX) {
+        this.dragMoved = true;
+      }
+      this.callbacks.onDragMove({
+        startX: this.dragStartX,
+        startY: this.dragStartY,
+        currentX: this.lastScreenX,
+        currentY: this.lastScreenY,
+        deltaX: singleDeltaX,
+        deltaY: singleDeltaY,
+        source: 'touch',
+      });
     }
   };
 
   private readonly handleTouchEnd = (event: TouchEvent): void => {
+    const endingSingleId = this.activeSingleTouchId;
     for (let i = 0; i < event.changedTouches.length; i++) {
       const t = event.changedTouches.item(i);
       if (!t) continue;
+      const coords = this.toCanvasCoords(t);
+      this.lastScreenX = coords.x;
+      this.lastScreenY = coords.y;
       this.activeTouches.delete(t.identifier);
+      if (t.identifier === endingSingleId && !this.multiTouchOccurred) {
+        const wasTap = !this.dragMoved;
+        this.callbacks.onDragEnd(
+          {
+            startX: this.dragStartX,
+            startY: this.dragStartY,
+            currentX: coords.x,
+            currentY: coords.y,
+            deltaX: coords.x - this.dragStartX,
+            deltaY: coords.y - this.dragStartY,
+            source: 'touch',
+          },
+          wasTap
+        );
+      }
     }
 
     if (this.activeTouches.size < 2) {
       this.lastPinchDistance = null;
+      this.lastPinchMidX = null;
+      this.lastPinchMidY = null;
     }
     if (this.activeTouches.size === 1) {
       const first = this.activeTouches.values().next().value;
       this.activeSingleTouchId = first ? first.id : null;
     } else if (this.activeTouches.size === 0) {
       this.activeSingleTouchId = null;
+      this.dragMoved = false;
+      this.multiTouchOccurred = false;
     }
   };
 
-  private measureTwoTouchDistance(): number {
+  private measureTwoTouch(): { distance: number; midX: number; midY: number } {
     const values = Array.from(this.activeTouches.values());
-    if (values.length < 2) return 0;
+    if (values.length < 2) return { distance: 0, midX: 0, midY: 0 };
     const dx = values[0].x - values[1].x;
     const dy = values[0].y - values[1].y;
-    return Math.hypot(dx, dy);
+    return {
+      distance: Math.hypot(dx, dy),
+      midX: (values[0].x + values[1].x) * 0.5,
+      midY: (values[0].y + values[1].y) * 0.5,
+    };
   }
 }

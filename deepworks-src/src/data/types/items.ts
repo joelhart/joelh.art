@@ -67,7 +67,28 @@ export type ItemIconKind =
   | 'assembler'
   | 'conveyor'
   | 'bench'
-  | 'barrel';
+  | 'barrel'
+  | 'press'
+  | 'crushed_ore'
+  | 'canister'
+  | 'component_part'
+  | 'slag'
+  | 'splitter'
+  | 'merger'
+  | 'underground'
+  | 'loader'
+  | 'sorter'
+  | 'cable'
+  | 'pole'
+  | 'transformer'
+  | 'battery'
+  | 'pipe'
+  | 'tank'
+  | 'valve'
+  | 'filter'
+  | 'boiler'
+  | 'refinery'
+  | 'chem_plant';
 
 export interface EquipmentStats {
   miningSpeedBonus?: number;

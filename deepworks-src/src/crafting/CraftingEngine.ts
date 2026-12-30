@@ -30,6 +30,7 @@ export interface CraftExecutionResult {
 export interface CraftingContext {
   nearbyStations?: ReadonlySet<string>;
   unlockedTechs?: ReadonlySet<string>;
+  unlimitedResources?: boolean;
 }
 
 /**
@@ -47,18 +48,22 @@ export class CraftingEngine {
       !recipe.requiredStation || Boolean(context.nearbyStations?.has(recipe.requiredStation));
     const techMet = !recipe.requiredTech || Boolean(context.unlockedTechs?.has(recipe.requiredTech));
 
-    let maxByIngredients = Infinity;
+    const unlimited = Boolean(context.unlimitedResources);
+
+    let maxByIngredients = unlimited ? 99 : Infinity;
     const ingredients: IngredientCheckStatus[] = recipe.ingredients.map((ing) => {
       const available = inventory.countItem(ing.itemId);
       const def = getItemDef(ing.itemId);
-      const sets = ing.quantity > 0 ? Math.floor(available / ing.quantity) : Infinity;
-      maxByIngredients = Math.min(maxByIngredients, sets);
+      if (!unlimited) {
+        const sets = ing.quantity > 0 ? Math.floor(available / ing.quantity) : Infinity;
+        maxByIngredients = Math.min(maxByIngredients, sets);
+      }
       return {
         itemId: ing.itemId,
         itemName: def.name,
         required: ing.quantity,
         available,
-        satisfied: available >= ing.quantity,
+        satisfied: unlimited || available >= ing.quantity,
       };
     });
 
@@ -66,14 +71,13 @@ export class CraftingEngine {
       maxByIngredients = 0;
     }
 
-    const hasSpaceForOne = this.canCraftWithBatchSpace(recipe, inventory, 1);
+    const hasSpaceForOne = this.canCraftWithBatchSpace(recipe, inventory, 1, unlimited);
 
     let maxCraftable = 0;
     if (stationMet && techMet && maxByIngredients > 0) {
-      // Binary-like clamp or step up to reasonable cap to report exact craftable count fitting inventory
       const cap = Math.min(maxByIngredients, 99);
       for (let count = 1; count <= cap; count++) {
-        if (this.canCraftWithBatchSpace(recipe, inventory, count)) {
+        if (this.canCraftWithBatchSpace(recipe, inventory, count, unlimited)) {
           maxCraftable = count;
         } else {
           break;
@@ -86,7 +90,7 @@ export class CraftingEngine {
       blockedReason = `Requires nearby ${recipe.requiredStation}`;
     } else if (!techMet) {
       blockedReason = `Requires research: ${recipe.requiredTech}`;
-    } else if (maxByIngredients <= 0) {
+    } else if (!unlimited && maxByIngredients <= 0) {
       blockedReason = 'Missing required ingredients';
     } else if (!hasSpaceForOne) {
       blockedReason = 'Inventory full — free a slot first';
@@ -111,16 +115,20 @@ export class CraftingEngine {
   static canCraftWithBatchSpace(
     recipe: RecipeDefinition,
     inventory: InventoryContainer,
-    batchCount = 1
+    batchCount = 1,
+    unlimitedResources = false
   ): boolean {
     const count = Math.max(1, Math.floor(batchCount));
+    const totalOutput = recipe.output.quantity * count;
+    if (unlimitedResources) {
+      return inventory.canAddItem(recipe.output.itemId, totalOutput);
+    }
     const sim = new InventoryContainer(inventory.getCapacity(), inventory.getSlots());
     for (const ing of recipe.ingredients) {
       if (!sim.removeItem(ing.itemId, ing.quantity * count)) {
         return false;
       }
     }
-    const totalOutput = recipe.output.quantity * count;
     return sim.canAddItem(recipe.output.itemId, totalOutput);
   }
 
@@ -146,17 +154,20 @@ export class CraftingEngine {
       return { ok: false, craftedQuantity: 0, reason: evalResult.blockedReason ?? 'Requirement not met.' };
     }
 
-    for (const ing of recipe.ingredients) {
-      if (inventory.countItem(ing.itemId) < ing.quantity * cleanCount) {
-        return {
-          ok: false,
-          craftedQuantity: 0,
-          reason: `Insufficient ${getItemDef(ing.itemId).name} for ×${cleanCount}.`,
-        };
+    const unlimited = Boolean(context.unlimitedResources);
+    if (!unlimited) {
+      for (const ing of recipe.ingredients) {
+        if (inventory.countItem(ing.itemId) < ing.quantity * cleanCount) {
+          return {
+            ok: false,
+            craftedQuantity: 0,
+            reason: `Insufficient ${getItemDef(ing.itemId).name} for ×${cleanCount}.`,
+          };
+        }
       }
     }
 
-    if (!this.canCraftWithBatchSpace(recipe, inventory, cleanCount)) {
+    if (!this.canCraftWithBatchSpace(recipe, inventory, cleanCount, unlimited)) {
       return {
         ok: false,
         craftedQuantity: 0,
@@ -165,8 +176,10 @@ export class CraftingEngine {
     }
 
     // Commit atomically (all preconditions verified)
-    for (const ing of recipe.ingredients) {
-      inventory.removeItem(ing.itemId, ing.quantity * cleanCount);
+    if (!unlimited) {
+      for (const ing of recipe.ingredients) {
+        inventory.removeItem(ing.itemId, ing.quantity * cleanCount);
+      }
     }
     const totalOut = recipe.output.quantity * cleanCount;
     inventory.addItem(recipe.output.itemId, totalOut);

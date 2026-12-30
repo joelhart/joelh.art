@@ -1,3 +1,4 @@
+
 import { CraftingEngine, type RecipeEvaluation } from '../crafting/CraftingEngine';
 import { getItemDef } from '../data/registries/ItemRegistry';
 import type { LayoutProfileConfig } from '../data/registries/LayoutProfiles';
@@ -131,16 +132,7 @@ export class InventoryPanel {
       (this.activeCrateId ? this.app.world.placedObjects.getObjectById(this.activeCrateId) : null) ??
       nearbyCrate;
     if (openCrate && openCrate.container) {
-      const tilePx = this.app.world.getConfig().tileSizePx;
-      const dist = Math.hypot(
-        openCrate.tx * tilePx + 8 - player.position.x,
-        openCrate.ty * tilePx + 8 - (player.position.y - 8)
-      );
-      if (dist <= 84) {
-        this.activeCrateId = openCrate.id;
-      } else {
-        this.activeCrateId = null;
-      }
+      this.activeCrateId = openCrate.id;
     } else {
       this.activeCrateId = null;
     }
@@ -197,8 +189,7 @@ export class InventoryPanel {
       return b;
     };
 
-    tabRow.append(
-      makeTab('inventory', `Inventory (${player.inventory.getUsedSlotCount()}/${player.inventory.getCapacity()})`),
+    tabRow.append(makeTab('inventory', `Inventory (${player.inventory.getUsedSlotCount()}/${player.inventory.getCapacity()})`),
       makeTab('crafting', 'Crafting'),
       makeTab('storage', resolvedCrate ? `${resolvedCrate.label}` : 'Storage')
     );
@@ -262,29 +253,23 @@ export class InventoryPanel {
     const equipHead = document.createElement('div');
     equipHead.className = 'flex items-center justify-between';
     const equipTitle = document.createElement('h3');
-    equipTitle.className = 'text-xs font-semibold uppercase tracking-wider text-slate-300';
-    equipTitle.textContent = 'Explorer Gear (8 Slots)';
+    equipTitle.className = 'text-xs font-semibold uppercase tracking-wider text-amber-400';
+    equipTitle.textContent = 'Operations & Survey';
     equipHead.appendChild(equipTitle);
     leftCol.appendChild(equipHead);
 
-    const equipGrid = document.createElement('div');
-    equipGrid.className = 'grid grid-cols-2 gap-1.5';
-    for (const slotId of EQUIPMENT_SLOT_ORDER) {
-      equipGrid.appendChild(this.createEquipmentSlotTile(player, slotId));
-    }
-    leftCol.appendChild(equipGrid);
-
-    const mods = player.getEffectiveModifiers();
-    const spec = player.getEffectiveMiningSpec();
+    const exMods = this.app.world.getExplorationModifiers();
+    const unlockedCount = this.app.world.getUnlockedUpgrades().size;
     const statsBox = document.createElement('div');
-    statsBox.className = 'rounded border border-slate-800 bg-[#090c11] p-2.5 text-[11px] space-y-1 dw-mono';
+    statsBox.className = 'rounded border border-slate-800 bg-[#090c11] p-2.5 text-[11px] space-y-1.5 dw-mono';
     const statRows: Array<[string, string]> = [
-      ['Active Tool', `${spec.toolName} (T${spec.tier + 1})`],
-      ['Mining Speed', `${Math.round(mods.miningSpeedMult * 100)}%`],
-      ['Defense Armor', `+${mods.defense} DEF`],
-      ['Move Speed', `${Math.round(mods.moveSpeedMult * 100)}%`],
-      ['Headlamp Reach', `${Math.round(mods.lightRadiusMult * 100)}%`],
-      ['Bag Capacity', `${player.inventory.getCapacity()} Slots`],
+      ['Excavation Tier', `Tier ${exMods.excavationTier + 1}`],
+      ['Order Speed', `${Math.round(exMods.excavationSpeedMult * 100)}%`],
+      ['Parallel Workers', `${exMods.maxParallelOrders}`],
+      ['Scanner Radius', `${exMods.scanRadiusTiles} tiles`],
+      ['Drill Bonus', `${Math.round(exMods.drillSpeedMult * 100)}%`],
+      ['Tech Unlocked', `${unlockedCount} / 7`],
+      ['Storage Slots', `${player.inventory.getCapacity()} Slots`],
     ];
     for (const [k, v] of statRows) {
       const r = document.createElement('div');
@@ -299,6 +284,22 @@ export class InventoryPanel {
       statsBox.appendChild(r);
     }
     leftCol.appendChild(statsBox);
+
+    const techBtn = document.createElement('button');
+    techBtn.type = 'button';
+    techBtn.className = `${minBtnH} dw-btn-primary w-full rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer`;
+    techBtn.textContent = 'Open Exploration Tech';
+    techBtn.onclick = () => {
+      this.app.audio.playUiClick();
+      this.app.ui.openTechModal();
+    };
+    leftCol.appendChild(techBtn);
+
+    const noteEl = document.createElement('p');
+    noteEl.className = 'text-[10px] text-slate-500 leading-snug';
+    noteEl.textContent =
+      'Character armor & backpack gear slots are archived for operational management; existing items remain preserved in storage.';
+    leftCol.appendChild(noteEl);
 
     // Right (8 cols): Search/Sort/Filter + Main Grid + Hotbar + Inspector
     const rightCol = document.createElement('div');
@@ -363,11 +364,11 @@ export class InventoryPanel {
       emptyBox.className = 'rounded-lg border border-slate-800 bg-[#0d1118] p-5 text-center space-y-2.5';
       const title = document.createElement('div');
       title.className = 'text-sm font-semibold text-white';
-      title.textContent = 'No Storage Crate Within Reach';
+      title.textContent = 'No Storage Crates Built Yet';
       const desc = document.createElement('p');
       desc.className = 'text-xs text-slate-400 max-w-md mx-auto';
       desc.textContent =
-        'Walk beside a Storage Crate (there is a Supply Crate right beside your Outpost Beacon) or craft & place a new Storage Crate, then press E / Use.';
+        'Craft and place a Storage Crate anywhere in a discovered sector, then tap it to transfer items directly.';
       const goCraft = document.createElement('button');
       goCraft.type = 'button';
       goCraft.className = `${minBtnH} dw-btn-primary rounded-lg px-4 py-1.5 text-xs font-semibold cursor-pointer`;
@@ -548,7 +549,11 @@ export class InventoryPanel {
         if (!matches) return false;
       }
       return true;
-    }).map((r) => CraftingEngine.evaluateRecipe(r, player.inventory));
+    }).map((r) =>
+      CraftingEngine.evaluateRecipe(r, player.inventory, {
+        unlimitedResources: this.app.isUnlimitedResourcesEnabled(),
+      })
+    );
 
     const visibleEvals = (this.craftOnlyCraftable ? evaluated.filter((e) => e.craftable) : evaluated).sort(
       (a, b) => Number(b.craftable) - Number(a.craftable)
@@ -635,8 +640,12 @@ export class InventoryPanel {
       const outDef = getItemDef(activeEval.recipe.output.itemId);
       const rarity = RARITY_STYLES[outDef.rarity];
 
-      const outHead = document.createElement('div');
-      outHead.className = 'flex items-center gap-3 border-b border-slate-800 pb-2.5';
+      const unlimited = this.app.isUnlimitedResourcesEnabled();
+      const outHead = document.createElement('button');
+      outHead.type = 'button';
+      outHead.title = `Click to inspect all recipes & sources for ${outDef.name}`;
+      outHead.className =
+        'w-full flex items-center gap-3 border-b border-slate-800 pb-2.5 text-left cursor-pointer hover:opacity-90 transition-opacity';
       const icon = document.createElement('img');
       icon.src = getItemIconDataUrl(outDef.id);
       icon.alt = outDef.name;
@@ -644,13 +653,17 @@ export class InventoryPanel {
 
       const titles = document.createElement('div');
       const titleEl = document.createElement('div');
-      titleEl.className = 'text-sm font-semibold text-white';
+      titleEl.className = 'text-sm font-semibold text-white underline decoration-slate-600/60 underline-offset-2';
       titleEl.textContent = `${outDef.name} ×${activeEval.recipe.output.quantity}`;
       const subEl = document.createElement('div');
       subEl.className = `text-[11px] ${rarity.text}`;
-      subEl.textContent = `${rarity.label} · ${outDef.category.replace(/_/g, ' ')}`;
+      subEl.textContent = `${rarity.label} · ${outDef.category.replace(/_/g, ' ')} · Tap to inspect chain`;
       titles.append(titleEl, subEl);
       outHead.append(icon, titles);
+      outHead.onclick = () => {
+        this.app.audio.playUiClick();
+        this.app.ui.openItemRecipeInspector(outDef.id);
+      };
 
       const desc = document.createElement('p');
       desc.className = 'text-xs text-slate-300 leading-relaxed';
@@ -660,13 +673,15 @@ export class InventoryPanel {
       ingBox.className = 'space-y-1.5';
       const ingHdr = document.createElement('div');
       ingHdr.className = 'text-[11px] font-semibold uppercase tracking-wider text-slate-400';
-      ingHdr.textContent = 'Required Ingredients';
+      ingHdr.textContent = 'Required Ingredients (Tap to Inspect)';
       ingBox.appendChild(ingHdr);
 
       for (const ing of activeEval.ingredients) {
-        const iRow = document.createElement('div');
+        const iRow = document.createElement('button');
+        iRow.type = 'button';
+        iRow.title = `Click to inspect recipe for ${ing.itemName}`;
         iRow.className =
-          'rounded border border-slate-800 bg-[#090c11] px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs';
+          'w-full rounded border border-slate-800 hover:border-amber-400/70 bg-[#090c11] hover:bg-slate-900/90 px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs text-left cursor-pointer transition-colors';
         const iLeft = document.createElement('div');
         iLeft.className = 'flex items-center gap-2 min-w-0';
         const iImg = document.createElement('img');
@@ -674,14 +689,20 @@ export class InventoryPanel {
         iImg.alt = ing.itemName;
         iImg.className = 'w-5 h-5 [image-rendering:pixelated]';
         const iName = document.createElement('span');
-        iName.className = ing.satisfied ? 'text-slate-200 truncate' : 'text-rose-200 truncate';
+        iName.className = ing.satisfied
+          ? 'text-slate-200 truncate underline decoration-slate-600/60 underline-offset-2'
+          : 'text-rose-200 truncate underline decoration-rose-500/50 underline-offset-2';
         iName.textContent = ing.itemName;
         iLeft.append(iImg, iName);
 
         const iQty = document.createElement('span');
         iQty.className = `dw-mono font-semibold ${ing.satisfied ? 'text-emerald-300' : 'text-rose-400'}`;
-        iQty.textContent = `${ing.available} / ${ing.required}`;
+        iQty.textContent = unlimited ? `∞ / ${ing.required}` : `${ing.available} / ${ing.required}`;
         iRow.append(iLeft, iQty);
+        iRow.onclick = () => {
+          this.app.audio.playUiClick();
+          this.app.ui.openItemRecipeInspector(ing.itemId);
+        };
         ingBox.appendChild(iRow);
       }
 
@@ -707,7 +728,9 @@ export class InventoryPanel {
         }`;
         b.textContent = label;
         b.onclick = () => {
-          const res = CraftingEngine.craft(activeEval.recipe.id, player.inventory, batch);
+          const res = CraftingEngine.craft(activeEval.recipe.id, player.inventory, batch, {
+            unlimitedResources: this.app.isUnlimitedResourcesEnabled(),
+          });
           if (res.ok) {
             this.app.audio.playUiConfirm();
             this.setFeedback(`Crafted ${res.craftedQuantity}× ${outDef.name}`, 'ok');
@@ -720,8 +743,7 @@ export class InventoryPanel {
         return b;
       };
 
-      craftRow.append(
-        makeCraftBtn('Craft ×1', 1, !activeEval.craftable, true),
+      craftRow.append(makeCraftBtn('Craft ×1', 1, !activeEval.craftable, true),
         makeCraftBtn('Craft ×5', 5, activeEval.maxCraftable < 5, false),
         makeCraftBtn(
           `Craft Max (${Math.max(1, activeEval.maxCraftable)})`,
@@ -1175,6 +1197,24 @@ export class InventoryPanel {
       return b;
     };
 
+    if (ref.source === 'player' && (def.consumable || def.placeable)) {
+      actions.appendChild(
+        mkBtn(
+          def.placeable ? `Place ${def.name}` : 'Use Item',
+          () => {
+            const res = this.app.useSlotItem(ref.index);
+            this.setFeedback(res.message ?? (res.ok ? 'Used' : 'Blocked'), res.ok ? 'ok' : 'error');
+            if (res.ok && def.placeable) {
+              this.close();
+              return;
+            }
+            this.render();
+          },
+          true
+        )
+      );
+    }
+
     if (ref.source === 'equip') {
       actions.appendChild(
         mkBtn('Unequip', () => {
@@ -1190,47 +1230,37 @@ export class InventoryPanel {
           this.render();
         })
       );
-    } else {
-      if (ref.source === 'player' && (def.consumable || def.placeable)) {
-        actions.appendChild(
-          mkBtn(
-            def.placeable ? 'Place' : 'Use',
-            () => {
-              const res = this.app.useSlotItem(ref.index);
-              this.setFeedback(res.message ?? (res.ok ? 'Used' : 'Blocked'), res.ok ? 'ok' : 'error');
-              if (res.ok && def.placeable) {
-                this.close();
-                return;
-              }
-              this.render();
-            },
-            true
-          )
-        );
-      }
+    }
 
-      if (ref.source === 'player' && def.equippableSlot) {
-        actions.appendChild(
-          mkBtn(
-            'Equip',
-            () => {
-              const res = player.equipment.equipFromInventory(player.inventory, ref.index);
-              if (res.ok && res.slot) {
-                this.selectedRef = { source: 'equip', slotId: res.slot };
-                this.app.audio.playUiConfirm();
-                this.setFeedback(`Equipped ${def.name}`, 'ok');
-                this.app.notifyInventoryChanged();
-              } else {
-                this.setFeedback(res.reason ?? 'Cannot equip.', 'error');
-              }
-              this.render();
-            },
-            true
-          )
-        );
-      }
+    if (ref.source === 'player' && def.equippableSlot) {
+      actions.appendChild(
+        mkBtn(
+          'Equip',
+          () => {
+            const res = player.equipment.equipFromInventory(player.inventory, ref.index);
+            if (res.ok && res.slot) {
+              this.selectedRef = { source: 'equip', slotId: res.slot };
+              this.app.audio.playUiConfirm();
+              this.setFeedback(`Equipped ${def.name}`, 'ok');
+              this.app.notifyInventoryChanged();
+            } else {
+              this.setFeedback(res.reason ?? 'Cannot equip.', 'error');
+            }
+            this.render();
+          },
+          true
+        )
+      );
+    }
 
-      if (nearbyCrateId && this.app.world.placedObjects.getObjectById(nearbyCrateId)?.container) {
+    actions.appendChild(
+      mkBtn('Inspect Craft', () => {
+        this.app.audio.playUiClick();
+        this.app.ui.openItemRecipeInspector(def.id);
+      })
+    );
+
+    if (nearbyCrateId && this.app.world.placedObjects.getObjectById(nearbyCrateId)?.container) {
         const label = ref.source === 'player' ? 'To Storage' : 'To Bag';
         actions.appendChild(
           mkBtn(label, () => {
@@ -1288,9 +1318,9 @@ export class InventoryPanel {
           );
         }
       }
-    }
 
-    top.append(info, actions);
+    top.appendChild(info);
+    top.appendChild(actions);
     box.appendChild(top);
     return box;
   }

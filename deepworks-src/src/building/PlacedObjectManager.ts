@@ -31,7 +31,7 @@ export interface SerializedPlacedObject {
 }
 
 export interface ObjectInteractResult {
-  kind: 'storage' | 'door' | 'switch' | 'none';
+  kind: 'storage' | 'machine' | 'door' | 'switch' | 'none';
   object: PlacedWorldObject;
   message: string;
 }
@@ -82,16 +82,28 @@ export class PlacedObjectManager {
     return this.findNearestObject(worldX, worldY, tileSizePx, maxDistPx, (obj) => Boolean(obj.container));
   }
 
+  findNearestMachineObject(
+    worldX: number,
+    worldY: number,
+    tileSizePx: number,
+    maxDistPx = 68
+  ): PlacedWorldObject | null {
+    return this.findNearestObject(worldX, worldY, tileSizePx, maxDistPx, (obj) => {
+      const def = getBuildingDef(obj.buildingId);
+      return Boolean(def?.rules.machineType);
+    });
+  }
+
   findNearestInteractable(
     worldX: number,
     worldY: number,
     tileSizePx: number,
-    maxDistPx = 64
+    maxDistPx = 68
   ): PlacedWorldObject | null {
     return this.findNearestObject(worldX, worldY, tileSizePx, maxDistPx, (obj) => {
       const def = getBuildingDef(obj.buildingId);
       if (!def) return false;
-      return Boolean(obj.container || def.rules.isToggleableDoor || def.rules.isSwitch);
+      return Boolean(obj.container || def.rules.machineType || def.rules.isToggleableDoor || def.rules.isSwitch);
     });
   }
 
@@ -226,6 +238,14 @@ export class PlacedObjectManager {
     const def = getBuildingDef(obj.buildingId);
     if (!def) return null;
 
+    if (def.rules.machineType) {
+      return {
+        kind: 'machine',
+        object: obj,
+        message: `Opened ${obj.label}`,
+      };
+    }
+
     if (obj.container) {
       return {
         kind: 'storage',
@@ -319,6 +339,15 @@ export class PlacedObjectManager {
     return detached;
   }
 
+  renameObject(id: string, nextLabel: string): boolean {
+    const obj = this.objectsById.get(id);
+    if (!obj) return false;
+    const cleaned = nextLabel.trim().slice(0, 32);
+    if (!cleaned) return false;
+    obj.label = cleaned;
+    return true;
+  }
+
   /**
    * Seeds the Outpost starting Supply Crate with starter survival and construction materials
    * on brand-new world creation.
@@ -332,15 +361,79 @@ export class PlacedObjectManager {
 
     const crate = this.addObject('storage_crate', crateTx, crateTy, 0, 'Outpost Supply Crate');
     if (crate?.container) {
-      crate.container.addItem('wood', 10);
-      crate.container.addItem('coal', 4);
-      crate.container.addItem('field_ration', 2);
-      crate.container.addItem('torch', 4);
-      crate.container.addItem('timber_platform', 2);
-      crate.container.addItem('iron_ladder', 2);
+      crate.container.addItem('wood', 16);
+      crate.container.addItem('coal', 10);
+      crate.container.addItem('iron_ore', 8);
+      crate.container.addItem('copper_ore', 6);
+      crate.container.addItem('torch', 6);
+      crate.container.addItem('timber_platform', 4);
+      crate.container.addItem('iron_ladder', 3);
       return crate;
     }
     return null;
+  }
+
+  /**
+   * Seeds the full Abandoned Mining Outpost base experience:
+   * shelter supply crate, expedition bench, damaged coal generator, basic mining drill
+   * awaiting fuel/maintenance, partially broken conveyor track, and shelter lanterns.
+   */
+  seedStarterOutpost(world: WorldManager): void {
+    const anchor = world.getOutpostAnchor();
+    const floorTy = anchor.floorTy;
+    const ax = anchor.anchorTx;
+
+    this.seedStarterOutpostCrate(world);
+
+    // Expedition workbench inside shelter
+    if (!this.getObjectAtTile(ax - 2, floorTy - 1)) {
+      this.addObject('explorer_bench', ax - 2, floorTy - 1, 0, 'Expedition Workbench', undefined, {
+        note: 'Leftover field station from the prior survey crew.',
+      });
+    }
+
+    // Shelter wall torches illuminating the base
+    if (!this.getObjectAtTile(ax - 6, floorTy - 3)) {
+      this.addObject('torch', ax - 6, floorTy - 3, 0, 'Outpost Lantern');
+    }
+    if (!this.getObjectAtTile(ax + 6, floorTy - 3)) {
+      this.addObject('torch', ax + 6, floorTy - 3, 0, 'Mine Entrance Lantern');
+    }
+
+    // Damaged coal generator (atmospheric starter fixture awaiting future power grid repair)
+    if (!this.getObjectAtTile(ax + 1, floorTy - 2)) {
+      this.addObject('steam_generator', ax + 1, floorTy - 2, 0, 'Damaged Coal Generator', undefined, {
+        damaged: true,
+        note: 'Boiler casing cracked during shutdown. Reserved for future electrical network.',
+      });
+    }
+
+    // Partially broken conveyor line leading toward the mine shaft entrance
+    if (!this.getObjectAtTile(ax + 4, floorTy - 1)) {
+      this.addObject('conveyor_belt', ax + 4, floorTy - 1, 0, 'Broken Conveyor Track', undefined, {
+        damaged: true,
+        note: 'Missing drive belt; marks original ore haulage line.',
+      });
+    }
+    if (!this.getObjectAtTile(ax + 6, floorTy - 1)) {
+      this.addObject('conveyor_belt', ax + 6, floorTy - 1, 0, 'Conveyor Roller Section', undefined, {
+        damaged: true,
+        note: 'Gap between roller sections needs future logistics retrofit.',
+      });
+    }
+
+    // Starter mining drill near the right-side descending shaft requiring fuel/maintenance
+    const drillTx = ax + 7;
+    const drillTy = floorTy - 2;
+    if (!this.getObjectAtTile(drillTx, drillTy)) {
+      const drill = this.addObject('drill_rig', drillTx, drillTy, 0, 'Outpost Bore Drill', undefined, {
+        maintenanceNeeded: true,
+        note: 'Basic rotary drill. Load Coal or relocate directly onto ore seams to extract.',
+      });
+      if (drill) {
+        world.machineManager.registerFromPlacedObject(drill);
+      }
+    }
   }
 
   serialize(): SerializedPlacedObject[] {

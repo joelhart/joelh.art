@@ -162,6 +162,139 @@ export class SaveManager {
         placedObjects: converted,
       };
     });
+
+    // Migration from Phase 5 (v5) to Phase 6 (v6) machines & finite deposit reserves
+    this.registerMigration(5, (raw) => {
+      const meta = (raw.metadata as Record<string, unknown>) ?? {};
+      return {
+        ...raw,
+        metadata: {
+          ...meta,
+          schemaVersion: 6,
+        },
+        machines: Array.isArray(raw.machines) ? raw.machines : [],
+        depositStates: Array.isArray(raw.depositStates) ? raw.depositStates : [],
+      };
+    });
+
+    // Migration from Phase 6 (v6) to Phase 6.5 (v7) characterless direct-management state
+    this.registerMigration(6, (raw) => {
+      const meta = (raw.metadata as Record<string, unknown>) ?? {};
+      const p = (raw.playerSnapshot as Record<string, unknown>) ?? {};
+      const px = typeof p.x === 'number' ? p.x : 0;
+      const py = typeof p.y === 'number' ? p.y : 0;
+      const hasBackup = raw.legacyCharacterBackup && typeof raw.legacyCharacterBackup === 'object';
+      return {
+        ...raw,
+        metadata: {
+          ...meta,
+          schemaVersion: 7,
+        },
+        legacyCharacterBackup: hasBackup
+          ? raw.legacyCharacterBackup
+          : {
+              x: px,
+              y: py,
+              health: typeof p.health === 'number' ? p.health : 100,
+              maxHealth: typeof p.maxHealth === 'number' ? p.maxHealth : 100,
+              retiredAtVersion: 7,
+            },
+        cameraState:
+          raw.cameraState && typeof raw.cameraState === 'object'
+            ? raw.cameraState
+            : {
+                focusX: px,
+                focusY: py,
+                zoom: 1.75,
+              },
+        excavationOrders: Array.isArray(raw.excavationOrders) ? raw.excavationOrders : [],
+        discoveries: Array.isArray(raw.discoveries) ? raw.discoveries : [],
+        techUpgrades:
+          raw.techUpgrades && typeof raw.techUpgrades === 'object'
+            ? raw.techUpgrades
+            : { unlocked: ['geological_scanner'] },
+      };
+    });
+
+    // Migration from Phase 6.5 (v7) to Phase 7 (v8) logistics, moving items, and blueprints
+    this.registerMigration(7, (raw) => {
+      const meta = (raw.metadata as Record<string, unknown>) ?? {};
+      return {
+        ...raw,
+        metadata: {
+          ...meta,
+          schemaVersion: 8,
+        },
+        logistics:
+          raw.logistics && typeof raw.logistics === 'object'
+            ? raw.logistics
+            : { nextItemSeq: 1, nodes: [] },
+        blueprints: Array.isArray(raw.blueprints) ? raw.blueprints : [],
+      };
+    });
+
+    // Migration from Phase 7 (v8) to Phase 8 (v9) electricity grids and fluid piping
+    this.registerMigration(8, (raw) => {
+      const meta = (raw.metadata as Record<string, unknown>) ?? {};
+      return {
+        ...raw,
+        metadata: {
+          ...meta,
+          schemaVersion: 9,
+        },
+        power:
+          raw.power && typeof raw.power === 'object'
+            ? raw.power
+            : { nodes: [] },
+        fluids:
+          raw.fluids && typeof raw.fluids === 'object'
+            ? raw.fluids
+            : { nodes: [] },
+      };
+    });
+
+    // Migration from Phase 8/9 (v9) to Phase 10 (v10) environment hazards & expanded creatures
+    this.registerMigration(9, (raw) => {
+      const meta = (raw.metadata as Record<string, unknown>) ?? {};
+      return {
+        ...raw,
+        metadata: {
+          ...meta,
+          schemaVersion: 10,
+        },
+        environment:
+          raw.environment && typeof raw.environment === 'object'
+            ? raw.environment
+            : { cells: [], alerts: [] },
+        creatures:
+          raw.creatures && typeof raw.creatures === 'object'
+            ? raw.creatures
+            : { creatures: [], scannedSpecies: [] },
+      };
+    });
+
+    // Migration from Phase 10 (v10) to Phase 11 (v11) research, tech tree, milestones & circuit logic
+    this.registerMigration(10, (raw) => {
+      const meta = (raw.metadata as Record<string, unknown>) ?? {};
+      return {
+        ...raw,
+        metadata: {
+          ...meta,
+          schemaVersion: 11,
+        },
+        research:
+          raw.research && typeof raw.research === 'object'
+            ? raw.research
+            : {
+                unlockedTechIds: ['primitive_basics'],
+                queue: [],
+                history: [],
+                achievedMilestoneIds: [],
+                circuitRules: [],
+                notifications: [],
+              },
+      };
+    });
   }
 
   registerMigration(fromVersion: number, migrate: SaveMigrationFn): void {
@@ -202,13 +335,26 @@ export class SaveManager {
 
   async loadUserSettings(): Promise<UserSettings> {
     const res = await this.storage.loadSettings();
-    if (!res.ok || !res.data) {
+    if (!res.ok || !res.data || typeof res.data !== 'object') {
       return { ...DEFAULT_USER_SETTINGS };
     }
-    return {
+    const merged: UserSettings = {
       ...DEFAULT_USER_SETTINGS,
       ...res.data,
     };
+    const clamp01 = (v: unknown, fallback: number): number =>
+      typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : fallback;
+    merged.masterVolume = clamp01(merged.masterVolume, DEFAULT_USER_SETTINGS.masterVolume);
+    merged.musicVolume = clamp01(merged.musicVolume, DEFAULT_USER_SETTINGS.musicVolume);
+    merged.sfxVolume = clamp01(merged.sfxVolume, DEFAULT_USER_SETTINGS.sfxVolume);
+    merged.ambientVolume = clamp01(merged.ambientVolume, DEFAULT_USER_SETTINGS.ambientVolume);
+    merged.defaultZoom =
+      typeof merged.defaultZoom === 'number' && Number.isFinite(merged.defaultZoom)
+        ? Math.max(1, Math.min(4, merged.defaultZoom))
+        : DEFAULT_USER_SETTINGS.defaultZoom;
+    merged.muted = Boolean(merged.muted);
+    merged.reducedMotion = Boolean(merged.reducedMotion);
+    return merged;
   }
 
   async saveUserSettings(settings: UserSettings): Promise<OpResult> {
@@ -255,6 +401,18 @@ export class SaveManager {
     if (!candidate.metadata?.id || !candidate.config?.id) {
       return { ok: false, error: 'Save envelope is missing required world identifiers.' };
     }
+    if (!candidate.config.widthTiles || !candidate.config.heightTiles || !candidate.config.chunkSizeTiles) {
+      return { ok: false, error: 'Save envelope has invalid world dimensions.' };
+    }
+    if (!candidate.playerSnapshot || typeof candidate.playerSnapshot !== 'object') {
+      return { ok: false, error: 'Save envelope is missing operational inventory snapshot.' };
+    }
+    // Recover safely from any malformed optional collections
+    if (!Array.isArray(candidate.discoveredChunks)) candidate.discoveredChunks = [];
+    if (!Array.isArray(candidate.depletedDeposits)) candidate.depletedDeposits = [];
+    if (!Array.isArray(candidate.placedObjects)) candidate.placedObjects = [];
+    if (!Array.isArray(candidate.machines)) candidate.machines = [];
+    if (!Array.isArray(candidate.blueprints)) candidate.blueprints = [];
     return { ok: true, data: candidate };
   }
 

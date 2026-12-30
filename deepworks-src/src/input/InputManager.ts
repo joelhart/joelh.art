@@ -3,8 +3,14 @@ import type { InputAction, InputSnapshot, InputSource } from '../data/types/inpu
 import type { EventSystem } from '../systems/EventSystem';
 import type { CameraController } from '../camera/CameraController';
 import { KeyboardControls } from './KeyboardControls';
-import { TouchControls } from './TouchControls';
+import { TouchControls, type GestureEventPayload } from './TouchControls';
 import { clamp } from '../utils/MathUtils';
+
+export interface WorldGestureHandlers {
+  onDragStart?: (payload: GestureEventPayload, button: number) => void;
+  onDragMove?: (payload: GestureEventPayload, button: number) => void;
+  onDragEnd?: (payload: GestureEventPayload, button: number, wasTap: boolean) => void;
+}
 
 export class InputManager {
   private readonly events: EventSystem;
@@ -15,31 +21,55 @@ export class InputManager {
   private uiBlocksGameplay = false;
   private pendingPanDelta: Vec2 = { x: 0, y: 0 };
   private cameraController: CameraController | null = null;
-  private zoomAdjustCallback: ((delta: number) => void) | null = null;
-  private zoomMultiplyCallback: ((ratio: number) => void) | null = null;
+  private zoomAdjustCallback: ((delta: number, screenX?: number, screenY?: number) => void) | null = null;
+  private zoomMultiplyCallback: ((ratio: number, screenX?: number, screenY?: number) => void) | null = null;
+  private gestureHandlers: WorldGestureHandlers | null = null;
 
   constructor(events: EventSystem) {
     this.events = events;
 
     this.keyboard = new KeyboardControls({
       onActionTriggered: (action) => this.handleAction(action, 'keyboard-mouse'),
-      onZoomWheel: (deltaSteps) => {
+      onZoomWheelAtPoint: (deltaSteps, sx, sy) => {
         if (this.uiBlocksGameplay) return;
-        this.zoomAdjustCallback?.(deltaSteps * 0.25);
+        this.zoomAdjustCallback?.(deltaSteps * 0.25, sx, sy);
+      },
+      onMouseDragStart: (payload, button) => {
+        if (this.uiBlocksGameplay) return;
+        this.gestureHandlers?.onDragStart?.(payload, button);
+      },
+      onMouseDragMove: (payload, button) => {
+        if (this.uiBlocksGameplay) return;
+        this.gestureHandlers?.onDragMove?.(payload, button);
+      },
+      onMouseDragEnd: (payload, button, wasClick) => {
+        if (this.uiBlocksGameplay) return;
+        this.gestureHandlers?.onDragEnd?.(payload, button, wasClick);
       },
       onSourceUsed: () => this.setSource('keyboard-mouse'),
     });
 
     this.touch = new TouchControls({
       onActionTriggered: (action) => this.handleAction(action, 'touch'),
-      onPinchZoomRatio: (ratio) => {
+      onPinchZoomAtPoint: (ratio, midX, midY) => {
         if (this.uiBlocksGameplay) return;
-        this.zoomMultiplyCallback?.(ratio);
+        this.zoomMultiplyCallback?.(ratio, midX, midY);
       },
-      onPanDrag: (delta) => {
+      onTwoFingerPan: (dx, dy) => {
         if (this.uiBlocksGameplay) return;
-        this.pendingPanDelta.x += delta.x;
-        this.pendingPanDelta.y += delta.y;
+        this.cameraController?.panByScreenDelta(dx, dy);
+      },
+      onDragStart: (payload) => {
+        if (this.uiBlocksGameplay) return;
+        this.gestureHandlers?.onDragStart?.(payload, 0);
+      },
+      onDragMove: (payload) => {
+        if (this.uiBlocksGameplay) return;
+        this.gestureHandlers?.onDragMove?.(payload, 0);
+      },
+      onDragEnd: (payload, wasTap) => {
+        if (this.uiBlocksGameplay) return;
+        this.gestureHandlers?.onDragEnd?.(payload, 0, wasTap);
       },
       onSourceUsed: () => this.setSource('touch'),
     });
@@ -55,10 +85,14 @@ export class InputManager {
     this.touch.detach();
   }
 
+  setWorldGestureHandlers(handlers: WorldGestureHandlers | null): void {
+    this.gestureHandlers = handlers;
+  }
+
   bindCamera(
     camera: CameraController,
-    onZoomAdjust: (delta: number) => void,
-    onZoomMultiply: (ratio: number) => void
+    onZoomAdjust: (delta: number, screenX?: number, screenY?: number) => void,
+    onZoomMultiply: (ratio: number, screenX?: number, screenY?: number) => void
   ): void {
     this.cameraController = camera;
     this.zoomAdjustCallback = onZoomAdjust;
@@ -155,7 +189,14 @@ export class InputManager {
       action !== 'pause-menu' &&
       action !== 'toggle-inventory' &&
       action !== 'toggle-crafting' &&
-      action !== 'toggle-building'
+      action !== 'toggle-building' &&
+      action !== 'toggle-tech' &&
+      action !== 'toggle-map' &&
+      action !== 'toggle-factory' &&
+      action !== 'toggle-blueprints' &&
+      action !== 'toggle-logistics-overlay' &&
+      action !== 'toggle-utilities' &&
+      action !== 'toggle-utility-overlay'
     ) {
       return;
     }

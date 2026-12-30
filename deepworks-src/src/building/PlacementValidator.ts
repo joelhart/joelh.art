@@ -32,7 +32,7 @@ export function validateBuildingPlacement(
   anchorTy: number,
   rotation: RotationDegrees,
   world: WorldManager,
-  player: Player
+  player?: Player | null
 ): PlacementValidationResult {
   const footprint = getRotatedFootprint(def, rotation);
   const occupiedTiles: Array<{ tx: number; ty: number }> = [];
@@ -74,39 +74,51 @@ export function validateBuildingPlacement(
     }
   }
 
-  // 2. Reach distance check (closest point on footprint rect to explorer chest)
-  const tilePx = world.getConfig().tileSizePx;
-  const chest = player.getChestPosition();
-  const minX = anchorTx * tilePx;
-  const minY = anchorTy * tilePx;
-  const maxX = (anchorTx + footprint.width) * tilePx;
-  const maxY = (anchorTy + footprint.height) * tilePx;
-  const closestX = Math.max(minX, Math.min(maxX, chest.x));
-  const closestY = Math.max(minY, Math.min(maxY, chest.y));
-  const reachDist = Math.hypot(closestX - chest.x, closestY - chest.y);
-  if (reachDist > MAX_BUILDING_REACH_TILES * tilePx) {
-    return {
-      valid: false,
-      reason: 'Target location is out of build reach.',
-      footprint,
-      occupiedTiles,
-    };
-  }
-
-  // 3. Player collision overlap check for solid placed structures
-  if (def.rules.blocksPlayerCollision) {
-    const pHalfW = player.hitbox.widthPx * 0.5 - 1;
-    const pLeft = player.position.x - pHalfW;
-    const pRight = player.position.x + pHalfW;
-    const pTop = player.position.y - player.hitbox.heightPx + 1;
-    const pBottom = player.position.y - 1;
-    if (pRight > minX && pLeft < maxX && pBottom > minY && pTop < maxY) {
+  // In characterless mode (player omitted), require discovered sector rather than player reach limit
+  if (!player) {
+    const anyDiscovered = occupiedTiles.some((c) => world.fogOfWar.isDiscovered(c.tx, c.ty));
+    if (!anyDiscovered) {
       return {
         valid: false,
-        reason: 'Step clear of solid placement footprint.',
+        reason: 'Survey this sector before constructing.',
         footprint,
         occupiedTiles,
       };
+    }
+  } else {
+    // Legacy reach/hitbox check retained strictly if a caller explicitly passes a player instance
+    const tilePx = world.getConfig().tileSizePx;
+    const chest = player.getChestPosition();
+    const minX = anchorTx * tilePx;
+    const minY = anchorTy * tilePx;
+    const maxX = (anchorTx + footprint.width) * tilePx;
+    const maxY = (anchorTy + footprint.height) * tilePx;
+    const closestX = Math.max(minX, Math.min(maxX, chest.x));
+    const closestY = Math.max(minY, Math.min(maxY, chest.y));
+    const reachDist = Math.hypot(closestX - chest.x, closestY - chest.y);
+    if (reachDist > MAX_BUILDING_REACH_TILES * tilePx) {
+      return {
+        valid: false,
+        reason: 'Target location is out of build reach.',
+        footprint,
+        occupiedTiles,
+      };
+    }
+
+    if (def.rules.blocksPlayerCollision) {
+      const pHalfW = player.hitbox.widthPx * 0.5 - 1;
+      const pLeft = player.position.x - pHalfW;
+      const pRight = player.position.x + pHalfW;
+      const pTop = player.position.y - player.hitbox.heightPx + 1;
+      const pBottom = player.position.y - 1;
+      if (pRight > minX && pLeft < maxX && pBottom > minY && pTop < maxY) {
+        return {
+          valid: false,
+          reason: 'Step clear of solid placement footprint.',
+          footprint,
+          occupiedTiles,
+        };
+      }
     }
   }
 

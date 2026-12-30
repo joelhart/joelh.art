@@ -14,6 +14,18 @@ export type InputAction =
   | 'toggle-inventory'
   | 'toggle-crafting'
   | 'toggle-building'
+  | 'toggle-tech'
+  | 'toggle-factory'
+  | 'toggle-blueprints'
+  | 'toggle-logistics-overlay'
+  | 'toggle-utilities'
+  | 'toggle-utility-overlay'
+  | 'toggle-environment'
+  | 'toggle-hazard-overlay'
+  | 'mode-select'
+  | 'mode-excavate'
+  | 'mode-scan'
+  | 'recenter-outpost'
   | 'rotate-placement'
   | 'dismantle-mode'
   | 'drop-item'
@@ -32,6 +44,18 @@ export type RebindableAction =
   | 'toggle-inventory'
   | 'toggle-crafting'
   | 'toggle-building'
+  | 'toggle-tech'
+  | 'toggle-factory'
+  | 'toggle-blueprints'
+  | 'toggle-logistics-overlay'
+  | 'toggle-utilities'
+  | 'toggle-utility-overlay'
+  | 'toggle-environment'
+  | 'toggle-hazard-overlay'
+  | 'mode-select'
+  | 'mode-excavate'
+  | 'mode-scan'
+  | 'recenter-outpost'
   | 'rotate-placement'
   | 'dismantle-mode'
   | 'drop-item'
@@ -47,11 +71,23 @@ export const DEFAULT_KEY_BINDINGS: KeyBindingsMap = {
   'move-right': ['KeyD', 'ArrowRight'],
   'move-up': ['KeyW', 'ArrowUp'],
   'move-down': ['KeyS', 'ArrowDown'],
-  jump: ['Space', 'KeyW', 'ArrowUp'],
-  interact: ['KeyE', 'KeyF'],
+  jump: ['Space'],
+  interact: ['KeyE'],
   'toggle-inventory': ['KeyI', 'Tab'],
   'toggle-crafting': ['KeyC'],
   'toggle-building': ['KeyB'],
+  'toggle-tech': ['KeyT'],
+  'toggle-factory': ['KeyK'],
+  'toggle-blueprints': ['KeyP'],
+  'toggle-logistics-overlay': ['KeyN'],
+  'toggle-utilities': ['KeyU'],
+  'toggle-utility-overlay': ['KeyO'],
+  'toggle-environment': ['KeyJ'],
+  'toggle-hazard-overlay': ['KeyZ'],
+  'mode-select': ['KeyV'],
+  'mode-excavate': ['KeyG'],
+  'mode-scan': ['KeyF'],
+  'recenter-outpost': ['KeyH', 'Home'],
   'rotate-placement': ['KeyR'],
   'dismantle-mode': ['KeyX'],
   'drop-item': ['KeyQ'],

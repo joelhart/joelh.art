@@ -5,6 +5,7 @@ import {
   getBuildingDef,
 } from '../data/registries/BuildingRegistry';
 import { getItemDef } from '../data/registries/ItemRegistry';
+import { getResearchTechDef } from '../data/registries/ResearchRegistry';
 import type { LayoutProfileConfig } from '../data/registries/LayoutProfiles';
 import type { BuildingCategory, BuildingDefinition } from '../data/types/building';
 import type { GameManager } from '../game/GameManager';
@@ -209,7 +210,7 @@ export class BuildingPanel {
       })
       .map((def) => ({
         def,
-        afford: this.evaluator.getAffordability(player, def.id),
+        afford: this.evaluator.getAffordability(player, def.id, this.app.isUnlimitedResourcesEnabled()),
       }))
       .filter((entry) => (!this.onlyBuildable ? true : entry.afford.canAfford))
       .sort((a, b) => Number(b.afford.canAfford) - Number(a.afford.canAfford));
@@ -248,6 +249,78 @@ export class BuildingPanel {
     body.appendChild(split);
 
     modal.append(header, body);
+
+    if (selectedDef) {
+      const selectedAfford = this.evaluator.getAffordability(
+        player,
+        selectedDef.id,
+        this.app.isUnlimitedResourcesEnabled()
+      );
+      const stickyFooter = document.createElement('div');
+      stickyFooter.className =
+        'flex items-center justify-between gap-3 border-t border-slate-800 px-3 sm:px-4 py-2.5 bg-[#0a0e16] shrink-0 sticky bottom-0 z-20 shadow-xl';
+
+      const footLeft = document.createElement('div');
+      footLeft.className = 'flex items-center gap-2.5 min-w-0';
+      const footImg = document.createElement('img');
+      footImg.src = getItemIconDataUrl(selectedDef.id);
+      footImg.alt = selectedDef.name;
+      footImg.className =
+        'w-7 h-7 shrink-0 rounded border border-slate-700 bg-[#090c11] p-0.5 [image-rendering:pixelated]';
+      const footInfo = document.createElement('div');
+      footInfo.className = 'min-w-0';
+      const footName = document.createElement('div');
+      footName.className = 'text-xs font-semibold text-white truncate';
+      footName.textContent = selectedDef.name;
+      const footCost = document.createElement('div');
+      footCost.className = 'text-[10px] text-slate-400 truncate';
+      const reqTechId = this.app.world.research.getRequiredTechForBuilding(selectedDef.id);
+      const isResearchLocked =
+        Boolean(reqTechId) &&
+        !this.app.world.research.isBuildingUnlocked(
+          selectedDef.id,
+          this.app.isUnlimitedResourcesEnabled()
+        );
+      const reqTechName = reqTechId ? (getResearchTechDef(reqTechId)?.name ?? reqTechId) : null;
+
+      footCost.textContent = isResearchLocked
+        ? `Requires tech: ${reqTechName}`
+        : selectedAfford.canAfford
+          ? selectedAfford.itemCount > 0
+            ? `In Inventory (${selectedAfford.itemCount})`
+            : 'Materials Ready'
+          : 'Missing required items';
+      footInfo.append(footName, footCost);
+      footLeft.append(footImg, footInfo);
+
+      const footPlaceBtn = document.createElement('button');
+      footPlaceBtn.type = 'button';
+      footPlaceBtn.dataset.role = 'modal-place-action';
+      footPlaceBtn.className = `${minBtnH} rounded-lg px-4 py-2 text-xs font-bold cursor-pointer whitespace-nowrap shadow-md ${
+        isResearchLocked
+          ? 'border border-purple-500/60 bg-purple-950/60 text-purple-200 hover:bg-purple-900/60'
+          : selectedAfford.canAfford
+            ? 'dw-btn-primary'
+            : 'border border-amber-500/40 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
+      }`;
+      footPlaceBtn.textContent = isResearchLocked
+        ? 'Open Tech Tree'
+        : selectedAfford.canAfford
+          ? `Place ${selectedDef.name}`
+          : 'Preview Placement';
+      footPlaceBtn.onclick = () => {
+        if (isResearchLocked) {
+          this.close();
+          this.app.ui.openTechModal();
+          return;
+        }
+        this.app.startBuildingPlacement(selectedDef.id, 'menu');
+      };
+
+      stickyFooter.append(footLeft, footPlaceBtn);
+      modal.appendChild(stickyFooter);
+    }
+
     backdrop.appendChild(modal);
     this.container.appendChild(backdrop);
     this.backdrop = backdrop;
@@ -296,15 +369,27 @@ export class BuildingPanel {
     meta.append(nameEl, subEl);
     left.append(icon, meta);
 
+    const researchLocked = !this.app.world.research.isBuildingUnlocked(
+      def.id,
+      this.app.isUnlimitedResourcesEnabled()
+    );
     const status = document.createElement('span');
     status.className = `dw-mono text-[10px] font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap ${
-      itemCount >= 1
-        ? 'border-sky-500/50 bg-sky-950/60 text-sky-200'
-        : canAfford
-          ? 'border-emerald-500/50 bg-emerald-950/60 text-emerald-300'
-          : 'border-slate-700 bg-slate-900 text-slate-400'
+      researchLocked
+        ? 'border-purple-500/50 bg-purple-950/60 text-purple-200'
+        : itemCount >= 1
+          ? 'border-sky-500/50 bg-sky-950/60 text-sky-200'
+          : canAfford
+            ? 'border-emerald-500/50 bg-emerald-950/60 text-emerald-300'
+            : 'border-slate-700 bg-slate-900 text-slate-400'
     }`;
-    status.textContent = itemCount >= 1 ? `Bag ×${itemCount}` : canAfford ? 'Ready' : 'Missing';
+    status.textContent = researchLocked
+      ? 'Tech'
+      : itemCount >= 1
+        ? `Bag ×${itemCount}`
+        : canAfford
+          ? 'Ready'
+          : 'Missing';
 
     btn.append(left, status);
     return btn;
@@ -316,7 +401,12 @@ export class BuildingPanel {
     player: Player,
     minBtnH: string
   ): void {
-    const afford = this.evaluator.getAffordability(player, def.id);
+    const afford = this.evaluator.getAffordability(player, def.id, this.app.isUnlimitedResourcesEnabled());
+    const reqTechId = this.app.world.research.getRequiredTechForBuilding(def.id);
+    const isResearchLocked =
+      Boolean(reqTechId) &&
+      !this.app.world.research.isBuildingUnlocked(def.id, this.app.isUnlimitedResourcesEnabled());
+    const reqTechName = reqTechId ? (getResearchTechDef(reqTechId)?.name ?? reqTechId) : null;
 
     const head = document.createElement('div');
     head.className = 'flex items-center gap-3 border-b border-slate-800 pb-2.5';
@@ -339,6 +429,32 @@ export class BuildingPanel {
     }`;
     titles.append(titleEl, metaEl);
     head.append(icon, titles);
+
+    const topActionRow = document.createElement('div');
+    topActionRow.className = 'flex items-center gap-2 pt-1 pb-1';
+    const topPlaceBtn = document.createElement('button');
+    topPlaceBtn.type = 'button';
+    topPlaceBtn.className = `${minBtnH} w-full rounded-lg px-3.5 py-2 text-xs font-bold cursor-pointer shadow ${
+      isResearchLocked
+        ? 'border border-purple-500/60 bg-purple-950/60 text-purple-200 hover:bg-purple-900/60'
+        : afford.canAfford
+          ? 'dw-btn-primary'
+          : 'border border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+    }`;
+    topPlaceBtn.textContent = isResearchLocked
+      ? `Locked — Research ${reqTechName} (Open Tech Tree)`
+      : afford.canAfford
+        ? `Place ${def.name}`
+        : 'Preview Placement (Materials Missing)';
+    topPlaceBtn.onclick = () => {
+      if (isResearchLocked) {
+        this.close();
+        this.app.ui.openTechModal();
+        return;
+      }
+      this.app.startBuildingPlacement(def.id, 'menu');
+    };
+    topActionRow.appendChild(topPlaceBtn);
 
     const desc = document.createElement('p');
     desc.className = 'text-xs text-slate-300 leading-relaxed';
@@ -368,10 +484,12 @@ export class BuildingPanel {
     costBox.appendChild(costHdr);
 
     for (const req of afford.requirements) {
-      const satisfied = req.available >= req.required;
-      const rRow = document.createElement('div');
+      const satisfied = afford.method === 'unlimited' || req.available >= req.required;
+      const rRow = document.createElement('button');
+      rRow.type = 'button';
+      rRow.title = `Click to inspect recipe for ${req.name}`;
       rRow.className =
-        'rounded border border-slate-800 bg-[#090c11] px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs';
+        'w-full rounded border border-slate-800 hover:border-amber-400/70 bg-[#090c11] hover:bg-slate-900/90 px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs text-left cursor-pointer transition-colors';
       const rLeft = document.createElement('div');
       rLeft.className = 'flex items-center gap-2 min-w-0';
       const rImg = document.createElement('img');
@@ -379,14 +497,19 @@ export class BuildingPanel {
       rImg.alt = req.name;
       rImg.className = 'w-5 h-5 [image-rendering:pixelated]';
       const rName = document.createElement('span');
-      rName.className = satisfied ? 'text-slate-200 truncate' : 'text-rose-200 truncate';
+      rName.className = satisfied ? 'text-slate-200 truncate underline decoration-slate-600/60 underline-offset-2' : 'text-rose-200 truncate underline decoration-rose-500/50 underline-offset-2';
       rName.textContent = req.name;
       rLeft.append(rImg, rName);
 
       const rQty = document.createElement('span');
       rQty.className = `dw-mono font-semibold ${satisfied ? 'text-emerald-300' : 'text-rose-400'}`;
-      rQty.textContent = `${req.available} / ${req.required}`;
+      rQty.textContent =
+        afford.method === 'unlimited' ? `∞ / ${req.required}` : `${req.available} / ${req.required}`;
       rRow.append(rLeft, rQty);
+      rRow.onclick = () => {
+        this.app.audio.playUiClick();
+        this.app.ui.openItemRecipeInspector(req.itemId);
+      };
       costBox.appendChild(rRow);
     }
 
@@ -402,18 +525,27 @@ export class BuildingPanel {
     const placeBtn = document.createElement('button');
     placeBtn.type = 'button';
     placeBtn.className = `${minBtnH} w-full rounded-lg px-3.5 py-2 text-xs font-semibold cursor-pointer ${
-      afford.canAfford
-        ? 'dw-btn-primary'
-        : 'border border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+      isResearchLocked
+        ? 'border border-purple-500/60 bg-purple-950/60 text-purple-200 hover:bg-purple-900/60'
+        : afford.canAfford
+          ? 'dw-btn-primary'
+          : 'border border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
     }`;
-    placeBtn.textContent = afford.canAfford
-      ? `Place ${def.name}`
-      : `Preview Placement (Materials Missing)`;
+    placeBtn.textContent = isResearchLocked
+      ? `Open Tech Tree (${reqTechName})`
+      : afford.canAfford
+        ? `Place ${def.name}`
+        : `Preview Placement (Materials Missing)`;
     placeBtn.onclick = () => {
+      if (isResearchLocked) {
+        this.close();
+        this.app.ui.openTechModal();
+        return;
+      }
       this.app.startBuildingPlacement(def.id, 'menu');
     };
 
     actionRow.appendChild(placeBtn);
-    detailCol.append(head, desc, rulesBox, costBox, recoveryNote, actionRow);
+    detailCol.append(head, topActionRow, desc, rulesBox, costBox, recoveryNote, actionRow);
   }
 }

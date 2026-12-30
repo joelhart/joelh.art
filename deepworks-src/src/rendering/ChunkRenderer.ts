@@ -43,6 +43,7 @@ export class ChunkRenderer {
   private readonly scene: Phaser.Scene;
   private readonly atlas: TileAtlas;
   private readonly slots = new Map<ChunkKey, ChunkRenderSlot>();
+  private readonly visibleKeysScratch = new Set<ChunkKey>();
   private readonly gridGraphics: Phaser.GameObjects.Graphics;
   private readonly scratchBuf = new Uint32Array(TILE_PX * TILE_PX);
 
@@ -77,7 +78,8 @@ export class ChunkRenderer {
     const chunkSizeTiles = config.chunkSizeTiles;
     const chunkPx = chunkSizeTiles * TILE_PX;
     const visibleChunks = world.getVisibleChunks();
-    const visibleKeys = new Set<ChunkKey>();
+    const visibleKeys = this.visibleKeysScratch;
+    visibleKeys.clear();
     const overlaySig = `${overlays.showBiomeOverlay ? 1 : 0}:${overlays.showResourceHighlights ? 1 : 0}:${overlays.fullBright ? 1 : 0}`;
 
     for (const chunk of visibleChunks) {
@@ -96,17 +98,8 @@ export class ChunkRenderer {
       }
     }
 
-    // Sort visible chunks closest to camera focus so nearby terrain updates first
-    const ordered = [...visibleChunks].sort((a, b) => {
-      const ax = (a.coord.cx + 0.5) * chunkPx - focusWorldX;
-      const ay = (a.coord.cy + 0.5) * chunkPx - focusWorldY;
-      const bx = (b.coord.cx + 0.5) * chunkPx - focusWorldX;
-      const by = (b.coord.cy + 0.5) * chunkPx - focusWorldY;
-      return ax * ax + ay * ay - (bx * bx + by * by);
-    });
-
     const needsRender: ChunkData[] = [];
-    for (const chunk of ordered) {
+    for (const chunk of visibleChunks) {
       const slot = this.slots.get(chunk.key);
       if (!slot || chunk.dirtyRender || slot.overlaySig !== overlaySig) {
         needsRender.push(chunk);
@@ -114,6 +107,19 @@ export class ChunkRenderer {
     }
 
     this.dirtyQueueCount = needsRender.length;
+    if (needsRender.length === 0) {
+      this.syncChunkGridOverlay(visibleChunks, chunkPx, overlays.showChunkGrid);
+      return;
+    }
+
+    // Sort only dirty chunks closest to camera focus so nearby terrain updates first
+    needsRender.sort((a, b) => {
+      const ax = (a.coord.cx + 0.5) * chunkPx - focusWorldX;
+      const ay = (a.coord.cy + 0.5) * chunkPx - focusWorldY;
+      const bx = (b.coord.cx + 0.5) * chunkPx - focusWorldX;
+      const by = (b.coord.cy + 0.5) * chunkPx - focusWorldY;
+      return ax * ax + ay * ay - (bx * bx + by * by);
+    });
 
     const frameStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
     let renderedThisFrame = 0;
@@ -371,18 +377,32 @@ export class ChunkRenderer {
 function adjustPackedBrightness(packed: number, factor: number): number {
   const a = (packed >>> 24) & 255;
   if (a === 0) return 0;
-  // Works identically regardless of R/B order since R, G, B scale equally
-  const c0 = Math.min(255, Math.round((packed & 255) * factor));
-  const c1 = Math.min(255, Math.round(((packed >>> 8) & 255) * factor));
-  const c2 = Math.min(255, Math.round(((packed >>> 16) & 255) * factor));
-  return (a << 24) | (c2 << 16) | (c1 << 8) | c0;
+  // Fixed-point 8-bit integer scaling for fast chunk pixel compositing
+  const f = (factor * 256) | 0;
+  const c0 = ((packed & 255) * f) >> 8;
+  const c1 = (((packed >>> 8) & 255) * f) >> 8;
+  const c2 = (((packed >>> 16) & 255) * f) >> 8;
+  return (
+    (a << 24) |
+    ((c2 > 255 ? 255 : c2) << 16) |
+    ((c1 > 255 ? 255 : c1) << 8) |
+    (c0 > 255 ? 255 : c0)
+  );
 }
 
 function blendPackedRgba(dst: number, src: number, alpha: number): number {
-  const inv = 1 - alpha;
-  const c0 = Math.min(255, Math.round((dst & 255) * inv + (src & 255) * alpha));
-  const c1 = Math.min(255, Math.round(((dst >>> 8) & 255) * inv + ((src >>> 8) & 255) * alpha));
-  const c2 = Math.min(255, Math.round(((dst >>> 16) & 255) * inv + ((src >>> 16) & 255) * alpha));
-  const a = Math.max((dst >>> 24) & 255, (src >>> 24) & 255);
-  return (a << 24) | (c2 << 16) | (c1 << 8) | c0;
+  const a256 = (alpha * 256) | 0;
+  const inv = 256 - a256;
+  const c0 = ((dst & 255) * inv + (src & 255) * a256) >> 8;
+  const c1 = (((dst >>> 8) & 255) * inv + ((src >>> 8) & 255) * a256) >> 8;
+  const c2 = (((dst >>> 16) & 255) * inv + ((src >>> 16) & 255) * a256) >> 8;
+  const da = (dst >>> 24) & 255;
+  const sa = (src >>> 24) & 255;
+  const a = da > sa ? da : sa;
+  return (
+    (a << 24) |
+    ((c2 > 255 ? 255 : c2) << 16) |
+    ((c1 > 255 ? 255 : c1) << 8) |
+    (c0 > 255 ? 255 : c0)
+  );
 }

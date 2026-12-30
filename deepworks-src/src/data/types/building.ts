@@ -1,9 +1,16 @@
+import type { MachineType } from './machines';
+
 export type BuildingCategory =
   | 'terrain'
   | 'lighting'
   | 'storage'
   | 'utility'
   | 'machinery'
+  | 'logistics'
+  | 'power'
+  | 'fluids'
+  | 'defense'
+  | 'research'
   | 'decoration';
 
 export type BuildingSupportRule =
@@ -46,6 +53,7 @@ export interface BuildingPlacementRules {
   storageSlots?: number;
   requiresEmptyContainerToDismantle?: boolean;
   emitsLight?: BuildingLightSpec;
+  machineType?: MachineType;
 }
 
 export interface BuildingDefinition {
@@ -68,5 +76,7 @@ export interface BuildingDefinition {
 export interface PlacedObjectState {
   open?: boolean;
   active?: boolean;
+  damaged?: boolean;
+  maintenanceNeeded?: boolean;
   note?: string;
 }

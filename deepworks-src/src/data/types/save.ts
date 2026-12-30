@@ -1,9 +1,22 @@
 import type { SerializedPlacedObject } from '../../building/PlacedObjectManager';
 import type { SerializedEquipmentState } from '../../inventory/EquipmentManager';
 import type { SerializedInventoryState } from '../../inventory/InventoryContainer';
+import type { SerializedCreatureState, SerializedEnvironmentState } from './environment';
+import type {
+  SerializedCameraState,
+  SerializedDiscoveryState,
+  SerializedExcavationOrder,
+  SerializedFogState,
+  TechUpgradeState,
+} from './exploration';
+import type { SerializedFluidState } from './fluids';
+import type { SerializedBlueprint, SerializedLogisticsState } from './logistics';
+import type { SerializedDepositState, SerializedMachineState } from './machines';
+import type { SerializedPowerState } from './power';
+import type { SerializedResearchState } from './research';
 import type { WorldConfig, WorldId, WorldMetadata } from './world';
 
-export const CURRENT_SAVE_SCHEMA_VERSION = 5;
+export const CURRENT_SAVE_SCHEMA_VERSION = 11;
 
 export interface LegacySerializedStorageCrate {
   id: string;
@@ -74,13 +87,36 @@ export interface SaveEnvelope {
   savedAt: number;
   metadata: WorldMetadata;
   config: WorldConfig;
+  /** Operational inventory/hotbar snapshot (movement/health fields retired in v7). */
   playerSnapshot: PlayerSaveSnapshot;
+  /** Optional backup copy of pre-v7 character position/health retained on migration. */
+  legacyCharacterBackup?: {
+    x: number;
+    y: number;
+    health: number;
+    maxHealth: number;
+    retiredAtVersion: number;
+  };
   discoveredChunks: string[];
   depletedDeposits: string[];
   placedObjects?: SerializedPlacedObject[];
   storageCrates?: LegacySerializedStorageCrate[];
   placedTorches?: LegacyPlacedTorch[];
   worldDrops?: SerializedWorldDrop[];
+  machines?: SerializedMachineState[];
+  depositStates?: SerializedDepositState[];
+  fogState?: SerializedFogState;
+  excavationOrders?: SerializedExcavationOrder[];
+  discoveries?: SerializedDiscoveryState[];
+  techUpgrades?: TechUpgradeState;
+  cameraState?: SerializedCameraState;
+  logistics?: SerializedLogisticsState;
+  blueprints?: SerializedBlueprint[];
+  power?: SerializedPowerState;
+  fluids?: SerializedFluidState;
+  environment?: SerializedEnvironmentState;
+  creatures?: SerializedCreatureState;
+  research?: SerializedResearchState;
   simulationTick: number;
 }
 

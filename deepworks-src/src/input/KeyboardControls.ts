@@ -4,12 +4,18 @@ import {
   type KeyBindingsMap,
   type RebindableAction,
 } from '../data/types/input';
+import type { GestureEventPayload } from './TouchControls';
 
 export interface KeyboardMouseCallbacks {
   onActionTriggered: (action: InputAction) => void;
-  onZoomWheel: (deltaSteps: number) => void;
+  onZoomWheelAtPoint: (deltaSteps: number, screenX: number, screenY: number) => void;
+  onMouseDragStart: (payload: GestureEventPayload, button: number) => void;
+  onMouseDragMove: (payload: GestureEventPayload, button: number) => void;
+  onMouseDragEnd: (payload: GestureEventPayload, button: number, wasClick: boolean) => void;
   onSourceUsed: () => void;
 }
+
+const CLICK_THRESHOLD_PX = 6;
 
 export class KeyboardControls {
   private readonly pressedCodes = new Set<string>();
@@ -20,6 +26,13 @@ export class KeyboardControls {
   private screenY = 0;
   private primaryDown = false;
   private secondaryDown = false;
+  private middleDown = false;
+  private dragButton = -1;
+  private dragStartX = 0;
+  private dragStartY = 0;
+  private dragLastX = 0;
+  private dragLastY = 0;
+  private dragMoved = false;
   private jumpEdgeQueued = false;
   private attached = false;
 
@@ -72,6 +85,9 @@ export class KeyboardControls {
     this.pressedCodes.clear();
     this.primaryDown = false;
     this.secondaryDown = false;
+    this.middleDown = false;
+    this.dragButton = -1;
+    this.dragMoved = false;
     this.jumpEdgeQueued = false;
   }
 
@@ -103,6 +119,10 @@ export class KeyboardControls {
     const fired = this.jumpEdgeQueued;
     this.jumpEdgeQueued = false;
     return fired;
+  }
+
+  isSpaceHeld(): boolean {
+    return this.pressedCodes.has('Space');
   }
 
   getMouseState(): {
@@ -151,6 +171,26 @@ export class KeyboardControls {
         this.callbacks.onActionTriggered('toggle-crafting');
       } else if (this.matchesCode('toggle-building', event.code)) {
         this.callbacks.onActionTriggered('toggle-building');
+      } else if (this.matchesCode('toggle-tech', event.code)) {
+        this.callbacks.onActionTriggered('toggle-tech');
+      } else if (this.matchesCode('toggle-factory', event.code)) {
+        this.callbacks.onActionTriggered('toggle-factory');
+      } else if (this.matchesCode('toggle-blueprints', event.code)) {
+        this.callbacks.onActionTriggered('toggle-blueprints');
+      } else if (this.matchesCode('toggle-logistics-overlay', event.code)) {
+        this.callbacks.onActionTriggered('toggle-logistics-overlay');
+      } else if (this.matchesCode('toggle-utilities', event.code)) {
+        this.callbacks.onActionTriggered('toggle-utilities');
+      } else if (this.matchesCode('toggle-utility-overlay', event.code)) {
+        this.callbacks.onActionTriggered('toggle-utility-overlay');
+      } else if (this.matchesCode('mode-select', event.code)) {
+        this.callbacks.onActionTriggered('mode-select');
+      } else if (this.matchesCode('mode-excavate', event.code)) {
+        this.callbacks.onActionTriggered('mode-excavate');
+      } else if (this.matchesCode('mode-scan', event.code)) {
+        this.callbacks.onActionTriggered('mode-scan');
+      } else if (this.matchesCode('recenter-outpost', event.code)) {
+        this.callbacks.onActionTriggered('recenter-outpost');
       } else if (this.matchesCode('rotate-placement', event.code)) {
         this.callbacks.onActionTriggered('rotate-placement');
       } else if (this.matchesCode('dismantle-mode', event.code)) {
@@ -183,6 +223,28 @@ export class KeyboardControls {
     this.screenX = event.clientX - rect.left;
     this.screenY = event.clientY - rect.top;
     this.callbacks.onSourceUsed();
+
+    if (this.dragButton >= 0 && (this.primaryDown || this.secondaryDown || this.middleDown)) {
+      const dx = this.screenX - this.dragLastX;
+      const dy = this.screenY - this.dragLastY;
+      this.dragLastX = this.screenX;
+      this.dragLastY = this.screenY;
+      if (Math.hypot(this.screenX - this.dragStartX, this.screenY - this.dragStartY) >= CLICK_THRESHOLD_PX) {
+        this.dragMoved = true;
+      }
+      this.callbacks.onMouseDragMove(
+        {
+          startX: this.dragStartX,
+          startY: this.dragStartY,
+          currentX: this.screenX,
+          currentY: this.screenY,
+          deltaX: dx,
+          deltaY: dy,
+          source: 'keyboard-mouse',
+        },
+        this.dragButton
+      );
+    }
   };
 
   private readonly handleMouseDown = (event: MouseEvent): void => {
@@ -192,29 +254,72 @@ export class KeyboardControls {
     this.screenY = event.clientY - rect.top;
     this.callbacks.onSourceUsed();
 
-    if (event.button === 0) {
-      this.primaryDown = true;
-      this.callbacks.onActionTriggered('primary-action');
-    } else if (event.button === 2) {
-      this.secondaryDown = true;
-      this.callbacks.onActionTriggered('secondary-action');
-    }
+    if (event.button === 0) this.primaryDown = true;
+    else if (event.button === 1) {
+      this.middleDown = true;
+      event.preventDefault();
+    } else if (event.button === 2) this.secondaryDown = true;
+
+    this.dragButton = event.button;
+    this.dragStartX = this.screenX;
+    this.dragStartY = this.screenY;
+    this.dragLastX = this.screenX;
+    this.dragLastY = this.screenY;
+    this.dragMoved = false;
+
+    this.callbacks.onMouseDragStart(
+      {
+        startX: this.screenX,
+        startY: this.screenY,
+        currentX: this.screenX,
+        currentY: this.screenY,
+        deltaX: 0,
+        deltaY: 0,
+        source: 'keyboard-mouse',
+      },
+      event.button
+    );
   };
 
   private readonly handleMouseUp = (event: MouseEvent): void => {
-    if (event.button === 0) {
-      this.primaryDown = false;
-    } else if (event.button === 2) {
-      this.secondaryDown = false;
+    const wasTracked = this.dragButton === event.button;
+    const wasClick = !this.dragMoved;
+
+    if (event.button === 0) this.primaryDown = false;
+    else if (event.button === 1) this.middleDown = false;
+    else if (event.button === 2) this.secondaryDown = false;
+
+    if (wasTracked) {
+      this.callbacks.onMouseDragEnd(
+        {
+          startX: this.dragStartX,
+          startY: this.dragStartY,
+          currentX: this.screenX,
+          currentY: this.screenY,
+          deltaX: this.screenX - this.dragStartX,
+          deltaY: this.screenY - this.dragStartY,
+          source: 'keyboard-mouse',
+        },
+        event.button,
+        wasClick
+      );
+      this.dragButton = -1;
+      this.dragMoved = false;
     }
   };
 
   private readonly handleWheel = (event: WheelEvent): void => {
     event.preventDefault();
+    if (!this.targetCanvas) return;
+    const rect = this.targetCanvas.getBoundingClientRect();
+    const sx = event.clientX - rect.left;
+    const sy = event.clientY - rect.top;
+    this.screenX = sx;
+    this.screenY = sy;
     this.callbacks.onSourceUsed();
     if (Math.abs(event.deltaY) < 1) return;
     const steps = event.deltaY > 0 ? -1 : 1;
-    this.callbacks.onZoomWheel(steps);
+    this.callbacks.onZoomWheelAtPoint(steps, sx, sy);
   };
 
   private readonly handleContextMenu = (event: MouseEvent): void => {

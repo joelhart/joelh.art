@@ -1,5 +1,17 @@
 import { getTileDef } from '../data/registries/TileRegistry';
-import type { PlayerSaveSnapshot, SaveEnvelope } from '../data/types/save';
+import {
+  computeExplorationModifiers,
+  getDefaultUnlockedUpgrades,
+  getTechUpgradeDef,
+} from '../data/registries/TechUpgradeRegistry';
+import type {
+  DiscoveryLandmark,
+  ExplorationEffectModifiers,
+  ExplorationUpgradeId,
+  SerializedCameraState,
+} from '../data/types/exploration';
+import type { PlayerSaveSnapshot, SaveEnvelope, SerializedWorldDrop } from '../data/types/save';
+import { CURRENT_SAVE_SCHEMA_VERSION } from '../data/types/save';
 import {
   BiomeId,
   CURRENT_GENERATION_VERSION,
@@ -12,11 +24,23 @@ import {
   type WorldMetadata,
   type WorldSizePreset,
 } from '../data/types/world';
-import type { SerializedWorldDrop } from '../data/types/save';
+import type { InventoryContainer } from '../inventory/InventoryContainer';
 import type { SaveManager } from '../storage/SaveManager';
 import { Logger } from '../utils/Logger';
 import { PlacedObjectManager } from '../building/PlacedObjectManager';
+import { DiscoveryManager } from '../exploration/DiscoveryManager';
+import { FogOfWarSystem } from '../exploration/FogOfWarSystem';
+import { FluidManager } from '../fluids/FluidManager';
+import { BlueprintManager } from '../logistics/BlueprintManager';
+import { LogisticsManager } from '../logistics/LogisticsManager';
+import { MachineManager } from '../machines/MachineManager';
+import { PowerManager } from '../power/PowerManager';
+import { ResearchManager } from '../research/ResearchManager';
 import { ChunkManager } from './ChunkManager';
+import { CreatureManager } from './CreatureManager';
+import { EnvironmentManager } from './EnvironmentManager';
+import { ExcavationQueue } from './ExcavationQueue';
+import { ResourceDepositManager } from './ResourceDepositManager';
 
 export const DEFAULT_FOUNDATION_WORLD: WorldConfig = {
   id: 'dw_default_frontier',
@@ -42,11 +66,25 @@ export class WorldManager {
   private metadata: WorldMetadata;
   private readonly chunkManager: ChunkManager;
   readonly placedObjects = new PlacedObjectManager();
+  readonly depositManager = new ResourceDepositManager();
+  readonly machineManager = new MachineManager(this.depositManager);
+  readonly logistics = new LogisticsManager();
+  readonly blueprints = new BlueprintManager();
+  readonly power = new PowerManager();
+  readonly fluids = new FluidManager();
+  readonly fogOfWar = new FogOfWarSystem(32);
+  readonly excavationQueue = new ExcavationQueue();
+  readonly discoveryManager = new DiscoveryManager();
+  readonly creatureManager = new CreatureManager();
+  readonly environment = new EnvironmentManager();
+  readonly research = new ResearchManager();
+  private readonly unlockedUpgrades = new Set<ExplorationUpgradeId>(getDefaultUnlockedUpgrades());
   private readonly discoveredChunks = new Set<string>();
   private readonly depletedDeposits = new Set<string>();
   private visibleChunks: ChunkData[] = [];
   private playTimeSeconds = 0;
   private pendingLoadedDrops: SerializedWorldDrop[] = [];
+  private pendingCameraState: SerializedCameraState | null = null;
 
   constructor(config: WorldConfig = DEFAULT_FOUNDATION_WORLD) {
     this.config = { ...config, generation: { ...config.generation } };
@@ -58,13 +96,14 @@ export class WorldManager {
       createdAt: Date.now(),
       updatedAt: Date.now(),
       playTimeSeconds: 0,
-      schemaVersion: 2,
+      schemaVersion: CURRENT_SAVE_SCHEMA_VERSION,
       generationVersion: this.config.generation.generationVersion,
       discoveredChunkCount: 0,
       modifiedChunkCount: 0,
       depletedDepositCount: 0,
     };
     this.chunkManager = new ChunkManager(config.chunkSizeTiles);
+    this.fogOfWar.configure(config.chunkSizeTiles);
   }
 
   static buildWorldConfig(params: CreateWorldParams): WorldConfig {
@@ -90,11 +129,26 @@ export class WorldManager {
   createNewWorld(params: CreateWorldParams): void {
     const cfg = WorldManager.buildWorldConfig(params);
     this.setConfig(cfg);
-    // Ensure spawn neighborhood chunk is generated so starter outpost crate sits cleanly on solid shelter floor
+    // Ensure spawn neighborhood chunks are generated so starter outpost sits cleanly on solid shelter floor
     const anchor = this.getOutpostAnchor();
     const { cx, cy } = this.chunkManager.worldTileToChunkCoord(anchor.beaconTx, anchor.floorTy);
-    this.chunkManager.getOrCreateChunkSync(this.config, cx, cy, 0);
-    this.placedObjects.seedStarterOutpostCrate(this);
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        this.chunkManager.getOrCreateChunkSync(this.config, cx + dx, cy + dy, 0);
+      }
+    }
+    this.placedObjects.seedStarterOutpost(this);
+    this.logistics.syncAllFromPlacedObjects(this);
+    this.power.syncAllFromPlacedObjects(this);
+    this.fluids.syncAllFromPlacedObjects(this);
+    this.discoveryManager.generateForWorld(this.config, anchor.anchorTx, anchor.floorTy);
+    this.revealInitialOutpostFog();
+    this.creatureManager.seedNearOutpost(this);
+    this.pendingCameraState = {
+      focusX: anchor.anchorTx * this.config.tileSizePx + 8,
+      focusY: (anchor.floorTy - 2) * this.config.tileSizePx,
+      zoom: 1.75,
+    };
   }
 
   loadFromSaveEnvelope(envelope: SaveEnvelope, savedChunkBlobs: Parameters<ChunkManager['hydrateSavedDeltas']>[0]): void {
@@ -117,8 +171,66 @@ export class WorldManager {
     }
     this.chunkManager.clear();
     this.chunkManager.hydrateSavedDeltas(savedChunkBlobs);
+    this.depositManager.hydrate(envelope.depositStates ?? []);
     this.placedObjects.hydrate(envelope.placedObjects ?? []);
+    this.machineManager.hydrate(envelope.machines ?? [], this.placedObjects);
+    this.logistics.hydrate(envelope.logistics ?? null, this);
+    this.blueprints.hydrate(envelope.blueprints ?? null);
+    this.power.hydrate(envelope.power ?? null, this);
+    this.fluids.hydrate(envelope.fluids ?? null, this);
+    this.environment.hydrate(envelope.environment ?? null);
+    this.research.hydrate(envelope.research ?? null);
+
+
+    // Restore upgrades
+    this.unlockedUpgrades.clear();
+    for (const u of getDefaultUnlockedUpgrades()) {
+      this.unlockedUpgrades.add(u);
+    }
+    if (Array.isArray(envelope.techUpgrades?.unlocked)) {
+      for (const id of envelope.techUpgrades.unlocked) {
+        this.unlockedUpgrades.add(id);
+      }
+    }
+
+    // Restore fog of war (or migrate cleanly from legacy discoveredChunks)
+    this.fogOfWar.configure(this.config.chunkSizeTiles);
+    if (envelope.fogState && envelope.fogState.chunks && Object.keys(envelope.fogState.chunks).length > 0) {
+      this.fogOfWar.hydrate(envelope.fogState);
+    } else {
+      for (const key of this.discoveredChunks) {
+        const [cxStr, cyStr] = key.split(',');
+        const cx = parseInt(cxStr, 10);
+        const cy = parseInt(cyStr, 10);
+        if (Number.isFinite(cx) && Number.isFinite(cy)) {
+          this.fogOfWar.revealChunkAtLeast(cx, cy, 1);
+        }
+      }
+      this.revealInitialOutpostFog();
+    }
+
+    // Restore discoveries & excavation queue
+    const anchor = this.getOutpostAnchor();
+    this.discoveryManager.generateForWorld(this.config, anchor.anchorTx, anchor.floorTy);
+    this.discoveryManager.hydrate(envelope.discoveries ?? null);
+    this.excavationQueue.hydrate(envelope.excavationOrders ?? null);
+
+    // Ensure creature ecosystem is hydrated or seeded near outpost
+    if (envelope.creatures && Array.isArray(envelope.creatures.creatures) && envelope.creatures.creatures.length > 0) {
+      this.creatureManager.hydrate(envelope.creatures);
+    } else {
+      this.creatureManager.clear();
+      this.creatureManager.seedNearOutpost(this);
+    }
+
     this.pendingLoadedDrops = Array.isArray(envelope.worldDrops) ? [...envelope.worldDrops] : [];
+    this.pendingCameraState = envelope.cameraState
+      ? { ...envelope.cameraState }
+      : {
+          focusX: anchor.anchorTx * this.config.tileSizePx + 8,
+          focusY: (anchor.floorTy - 2) * this.config.tileSizePx,
+          zoom: 1.75,
+        };
     this.visibleChunks = [];
   }
 
@@ -139,7 +251,7 @@ export class WorldManager {
       createdAt: now,
       updatedAt: now,
       playTimeSeconds: 0,
-      schemaVersion: 2,
+      schemaVersion: CURRENT_SAVE_SCHEMA_VERSION,
       generationVersion: this.config.generation.generationVersion,
       discoveredChunkCount: 0,
       modifiedChunkCount: 0,
@@ -148,8 +260,25 @@ export class WorldManager {
     this.playTimeSeconds = 0;
     this.discoveredChunks.clear();
     this.depletedDeposits.clear();
+    this.unlockedUpgrades.clear();
+    for (const u of getDefaultUnlockedUpgrades()) {
+      this.unlockedUpgrades.add(u);
+    }
+    this.machineManager.clear();
+    this.depositManager.clear();
     this.placedObjects.clear();
+    this.logistics.clear();
+    this.blueprints.clear();
+    this.power.clear();
+    this.fluids.clear();
+    this.fogOfWar.configure(this.config.chunkSizeTiles);
+    this.excavationQueue.clear();
+    this.discoveryManager.clear();
+    this.creatureManager.clear();
+    this.environment.clear();
+    this.research.clear();
     this.pendingLoadedDrops = [];
+    this.pendingCameraState = null;
     this.chunkManager.clear();
     this.visibleChunks = [];
   }
@@ -158,6 +287,139 @@ export class WorldManager {
     const copy = [...this.pendingLoadedDrops];
     this.pendingLoadedDrops = [];
     return copy;
+  }
+
+  consumePendingCameraState(): SerializedCameraState | null {
+    const copy = this.pendingCameraState;
+    this.pendingCameraState = null;
+    return copy;
+  }
+
+  getUnlockedUpgrades(): ReadonlySet<ExplorationUpgradeId> {
+    return this.unlockedUpgrades;
+  }
+
+  isUpgradeUnlocked(id: ExplorationUpgradeId): boolean {
+    return this.unlockedUpgrades.has(id);
+  }
+
+  getExplorationModifiers(): ExplorationEffectModifiers {
+    const base = computeExplorationModifiers(this.unlockedUpgrades);
+    const res = this.research.getModifiers();
+    return {
+      ...base,
+      excavationTier: Math.max(base.excavationTier, res.excavationTierMin),
+      excavationSpeedMult: base.excavationSpeedMult + res.excavationSpeedBonus,
+      maxParallelOrders: base.maxParallelOrders + res.extraParallelOrders,
+      scanRadiusTiles: base.scanRadiusTiles + res.scanRadiusBonus,
+      scanDepthLimitTiles: base.scanDepthLimitTiles + res.scanDepthBonus,
+      drillSpeedMult: base.drillSpeedMult * res.drillSpeedMult,
+    };
+  }
+
+  unlockUpgrade(
+    id: ExplorationUpgradeId,
+    inventory?: InventoryContainer,
+    unlimitedResources = false
+  ): { ok: boolean; reason?: string } {
+    if (this.unlockedUpgrades.has(id)) {
+      return { ok: false, reason: 'Already researched.' };
+    }
+    const def = getTechUpgradeDef(id);
+    if (def.requires) {
+      for (const reqId of def.requires) {
+        if (!this.unlockedUpgrades.has(reqId)) {
+          return { ok: false, reason: `Requires ${getTechUpgradeDef(reqId).name}.` };
+        }
+      }
+    }
+    if (!unlimitedResources && inventory) {
+      for (const cost of def.cost) {
+        if (inventory.countItem(cost.itemId) < cost.quantity) {
+          return { ok: false, reason: 'Insufficient materials.' };
+        }
+      }
+      for (const cost of def.cost) {
+        inventory.removeItem(cost.itemId, cost.quantity);
+      }
+    }
+    this.unlockedUpgrades.add(id);
+    this.discoveryManager.syncWithFog(
+      (tx, ty) => this.fogOfWar.isDiscovered(tx, ty),
+      this.getExplorationModifiers().detectsAncientSignals
+    );
+    return { ok: true };
+  }
+
+  revealInitialOutpostFog(): void {
+    const anchor = this.getOutpostAnchor();
+    this.fogOfWar.revealCircle(
+      anchor.anchorTx + 3,
+      anchor.floorTy - 2,
+      19,
+      30,
+      this.config.widthTiles,
+      this.config.heightTiles
+    );
+    // Reveal descending starter shaft corridor so player sees immediate ore targets
+    this.fogOfWar.revealCircle(
+      anchor.anchorTx + 20,
+      anchor.floorTy + 6,
+      10,
+      17,
+      this.config.widthTiles,
+      this.config.heightTiles
+    );
+    this.fogOfWar.revealSurfaceBand(
+      Math.max(0, anchor.anchorTx - 36),
+      Math.min(this.config.widthTiles - 1, anchor.anchorTx + 36),
+      (tx) => this.getSurfaceHeight(tx),
+      6
+    );
+  }
+
+  performScanPulse(centerTx: number, centerTy: number): {
+    revealedSectors: number;
+    newLandmarks: DiscoveryLandmark[];
+    blockedByDepth: boolean;
+    radiusTiles: number;
+  } {
+    const mods = this.getExplorationModifiers();
+    const surfaceY = this.getSurfaceHeight(centerTx);
+    const depthBelowSurface = Math.max(0, centerTy - surfaceY);
+    if (depthBelowSurface > mods.scanDepthLimitTiles) {
+      return {
+        revealedSectors: 0,
+        newLandmarks: [],
+        blockedByDepth: true,
+        radiusTiles: mods.scanRadiusTiles,
+      };
+    }
+
+    const revealedSectors = this.fogOfWar.revealCircle(
+      centerTx,
+      centerTy,
+      mods.scanRadiusTiles * 0.72,
+      mods.scanRadiusTiles,
+      this.config.widthTiles,
+      this.config.heightTiles
+    );
+    const newLandmarks = this.discoveryManager.revealInScan(
+      centerTx,
+      centerTy,
+      mods.scanRadiusTiles,
+      mods.detectsAncientSignals
+    );
+    return {
+      revealedSectors,
+      newLandmarks,
+      blockedByDepth: false,
+      radiusTiles: mods.scanRadiusTiles,
+    };
+  }
+
+  getDiscoveredChunkKeys(): ReadonlySet<string> {
+    return this.discoveredChunks;
   }
 
   getConfig(): WorldConfig {
@@ -347,6 +609,7 @@ export class WorldManager {
     this.chunkManager.recordTileDelta(chunk, lx, ly, TileId.Air, wall, 0);
     this.chunkManager.getTerrainGenerator().recomputeChunkLight(this.config, chunk);
     this.markBorderNeighborsDirty(cx, cy, lx, ly);
+    this.environment.onTileExcavated(wx, wy, current, this);
     return true;
   }
 
@@ -411,13 +674,25 @@ export class WorldManager {
     for (const chunk of visibleChunks) {
       this.discoveredChunks.add(chunk.key);
     }
+
+    // Active gameplay machine, logistics, power, fluid & ambient creature simulation (independent of camera zoom & chunk unloading)
+    if (dtSeconds > 0) {
+      this.power.step(dtSeconds, this);
+      this.fluids.step(dtSeconds, this);
+      this.machineManager.stepAll(dtSeconds, this);
+      this.logistics.step(dtSeconds, this);
+      this.environment.step(dtSeconds, this, focusWorldX, focusWorldY);
+      this.creatureManager.step(dtSeconds, this, focusWorldX, focusWorldY);
+      this.research.step(dtSeconds, this);
+    }
   }
 
   async saveWorldState(
     saveManager: SaveManager,
     playerSnapshot: PlayerSaveSnapshot,
     simulationTick: number,
-    worldDrops: SerializedWorldDrop[] = []
+    worldDrops: SerializedWorldDrop[] = [],
+    cameraState?: SerializedCameraState
   ): Promise<boolean> {
     const blobs = this.chunkManager.exportModifiedChunkBlobs(this.config);
     const chunkRes = await saveManager.saveChunksBatch(blobs);
@@ -426,14 +701,28 @@ export class WorldManager {
     }
 
     const envelope: SaveEnvelope = {
-      schemaVersion: 5,
+      schemaVersion: CURRENT_SAVE_SCHEMA_VERSION,
       savedAt: Date.now(),
-      metadata: { ...this.getMetadata(), schemaVersion: 5 },
+      metadata: { ...this.getMetadata(), schemaVersion: CURRENT_SAVE_SCHEMA_VERSION },
       config: this.config,
       playerSnapshot,
       discoveredChunks: Array.from(this.discoveredChunks),
       depletedDeposits: Array.from(this.depletedDeposits),
       placedObjects: this.placedObjects.serialize(),
+      machines: this.machineManager.serialize(),
+      depositStates: this.depositManager.serialize(),
+      fogState: this.fogOfWar.serialize(),
+      excavationOrders: this.excavationQueue.serialize(),
+      discoveries: this.discoveryManager.serialize(),
+      techUpgrades: { unlocked: Array.from(this.unlockedUpgrades) },
+      cameraState,
+      logistics: this.logistics.serialize(),
+      blueprints: this.blueprints.serialize(),
+      power: this.power.serialize(),
+      fluids: this.fluids.serialize(),
+      environment: this.environment.serialize(),
+      creatures: this.creatureManager.serialize(),
+      research: this.research.serialize(),
       worldDrops,
       simulationTick,
     };
