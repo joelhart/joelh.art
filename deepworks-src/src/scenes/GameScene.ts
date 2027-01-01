@@ -2082,11 +2082,18 @@ export class GameScene extends Phaser.Scene {
     if (!this.hazardOverlayGfx) return;
     const g = this.hazardOverlayGfx;
     g.clear();
-    if (!this.hazardOverlayEnabled) return;
 
-    const pulse = 0.55 + Math.sin(timeMs * 0.006) * 0.25;
+    const pulse = 0.58 + Math.sin(timeMs * 0.0065) * 0.3;
+    const beaconPulse = 0.45 + Math.sin(timeMs * 0.008) * 0.45;
     const pad = tilePx * 2;
-    for (const c of this.app.world.environment.getAllCells()) {
+    const fog = this.app.world.fogOfWar;
+    const env = this.app.world.environment;
+    const overlayOn = this.hazardOverlayEnabled;
+
+    // Track drawn beacon positions so wide caverns show clean, readable red signals without clutter
+    const beaconCoords: Array<{ x: number; y: number }> = [];
+
+    for (const c of env.getAllCells()) {
       const px = c.tx * tilePx;
       const py = c.ty * tilePx;
       if (
@@ -2097,35 +2104,92 @@ export class GameScene extends Phaser.Scene {
       ) {
         continue;
       }
-      if (c.gasPpm > 60) {
-        const a = Math.min(0.45, (c.gasPpm / 500) * 0.45);
-        g.fillStyle(c.gasPpm > 250 ? 0xf59e0b : 0x84cc16, a);
-        g.fillRect(px, py, tilePx, tilePx);
+
+      if (overlayOn) {
+        if (c.gasPpm > 60) {
+          const a = Math.min(0.45, (c.gasPpm / 500) * 0.45);
+          g.fillStyle(c.gasPpm > 250 ? 0xf59e0b : 0x84cc16, a);
+          g.fillRect(px, py, tilePx, tilePx);
+        }
+        if (c.sporeDensity > 0.15) {
+          g.fillStyle(0xa855f7, Math.min(0.38, c.sporeDensity * 0.45));
+          g.fillRect(px + 2, py + 2, tilePx - 4, tilePx - 4);
+        }
+        if (c.waterDepth > 0.1) {
+          const wh = Math.max(2, Math.round(tilePx * Math.min(1, c.waterDepth)));
+          g.fillStyle(0x06b6d4, 0.42);
+          g.fillRect(px, py + tilePx - wh, tilePx, wh);
+        }
+        if (c.temperatureC > 75) {
+          g.lineStyle(1, 0xf97316, pulse * 0.85);
+          g.strokeRect(px + 1, py + 1, tilePx - 2, tilePx - 2);
+        } else if (c.temperatureC < -5) {
+          g.lineStyle(1, 0x38bdf8, 0.5);
+          g.strokeRect(px + 1, py + 1, tilePx - 2, tilePx - 2);
+        }
       }
-      if (c.sporeDensity > 0.15) {
-        g.fillStyle(0xa855f7, Math.min(0.38, c.sporeDensity * 0.45));
-        g.fillRect(px + 2, py + 2, tilePx - 4, tilePx - 4);
-      }
-      if (c.waterDepth > 0.1) {
-        const wh = Math.max(2, Math.round(tilePx * Math.min(1, c.waterDepth)));
-        g.fillStyle(0x06b6d4, 0.42);
-        g.fillRect(px, py + tilePx - wh, tilePx, wh);
-      }
-      if (c.temperatureC > 75) {
-        g.lineStyle(1, 0xf97316, pulse * 0.85);
-        g.strokeRect(px + 1, py + 1, tilePx - 2, tilePx - 2);
-      } else if (c.temperatureC < -5) {
-        g.lineStyle(1, 0x38bdf8, 0.5);
-        g.strokeRect(px + 1, py + 1, tilePx - 2, tilePx - 2);
-      }
-      if (c.structuralStress > 0.4) {
-        g.lineStyle(1.4, 0xf43f5e, c.structuralStress * pulse);
+
+      // Always visualize unstable roofs with a clear red warning signal on discovered tiles
+      if (c.structuralStress > 0.4 && (overlayOn || fog.getVisibilityAtTile(c.tx, c.ty) > 0)) {
+        const isCritical = c.structuralStress > 0.8;
+        const alphaBase = Math.min(0.95, 0.55 + c.structuralStress * 0.4);
+        const barAlpha = alphaBase * pulse;
+
+        // Soft top-down red hazard wash (stronger when full hazard overlay is toggled on)
+        const washAlpha = (overlayOn ? 0.28 : 0.16) * (0.65 + c.structuralStress * 0.35) * pulse;
+        g.fillStyle(0xef4444, washAlpha);
+        g.fillRect(px, py, tilePx, Math.round(tilePx * (overlayOn ? 0.85 : 0.55)));
+
+        // Crisp pulsing red ceiling bar
+        g.lineStyle(isCritical ? 2.4 : 1.8, isCritical ? 0xff2e54 : 0xf43f5e, barAlpha);
         g.beginPath();
-        g.moveTo(px + 2, py + 2);
-        g.lineTo(px + tilePx - 2, py + 2);
+        g.moveTo(px + 1, py + 2);
+        g.lineTo(px + tilePx - 1, py + 2);
         g.strokePath();
+
+        // Downward red fracture/pressure chevron ticks
+        g.lineStyle(1.1, 0xfb7185, barAlpha * 0.9);
+        const midX = px + tilePx * 0.5;
+        g.beginPath();
+        g.moveTo(midX - 3, py + 3);
+        g.lineTo(midX, py + 6);
+        g.lineTo(midX + 3, py + 3);
+        g.strokePath();
+
+        if (overlayOn) {
+          g.lineStyle(1, 0xf43f5e, barAlpha * 0.55);
+          g.strokeRect(px + 0.5, py + 0.5, tilePx - 1, tilePx - 1);
+        }
+
+        // Queue spaced pulsing beacon markers for easy discovery when panning or zoomed out
+        if (isCritical || overlayOn) {
+          const minSpacing = tilePx * (isCritical ? 3.5 : 5);
+          const tooClose = beaconCoords.some(
+            (b) => Math.hypot(b.x - midX, b.y - (py + 2)) < minSpacing
+          );
+          if (!tooClose) {
+            beaconCoords.push({ x: midX, y: py + 2 });
+            // Expanding red signal ring
+            const ringR = 5 + ((timeMs * 0.012) % 9);
+            const ringA = Math.max(0, 1 - (ringR - 5) / 9) * (isCritical ? 0.85 : 0.55);
+            g.lineStyle(1.2, 0xff2e54, ringA);
+            g.strokeCircle(midX, py + 3, ringR);
+
+            // Solid red warning triangle badge with dark outline + pale "!"
+            const triY = py + 1;
+            g.fillStyle(0x0b0f16, 0.9);
+            g.fillTriangle(midX, triY - 7, midX - 6, triY + 4, midX + 6, triY + 4);
+            g.fillStyle(isCritical ? 0xff2e54 : 0xf43f5e, 0.8 + beaconPulse * 0.2);
+            g.fillTriangle(midX, triY - 5.5, midX - 4.5, triY + 3, midX + 4.5, triY + 3);
+            g.fillStyle(0xffffff, 0.95);
+            g.fillRect(midX - 0.75, triY - 3, 1.5, 3.5);
+            g.fillRect(midX - 0.75, triY + 1.2, 1.5, 1.2);
+          }
+        }
       }
     }
+
+    if (!overlayOn) return;
 
     // Draw defensive coverage rings when hazard overlay is active
     for (const obj of this.app.world.placedObjects.getAllObjects()) {

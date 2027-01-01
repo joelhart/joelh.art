@@ -700,6 +700,26 @@ export class HUD {
       ctx.fillRect(mx, my, 2, 2);
     }
 
+    // Unstable roof red signals
+    for (const c of this.app.world.environment.getAllCells()) {
+      if (c.structuralStress <= 0.4) continue;
+      if (fog.getVisibilityAtTile(c.tx, c.ty) === 0) continue;
+      const mx = (c.tx / cfg.widthTiles) * w;
+      const my = (c.ty / cfg.heightTiles) * h;
+      if (c.structuralStress > 0.8) {
+        ctx.strokeStyle = 'rgba(255, 46, 84, 0.8)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(mx, my, 3.2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#ff2e54';
+        ctx.fillRect(mx - 1.5, my - 1.5, 3, 3);
+      } else {
+        ctx.fillStyle = '#f43f5e';
+        ctx.fillRect(mx - 1, my - 1, 2, 2);
+      }
+    }
+
     // Discovered landmarks
     for (const lm of this.app.world.discoveryManager.getDiscovered()) {
       const mx = (lm.tx / cfg.widthTiles) * w;

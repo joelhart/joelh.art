@@ -26,6 +26,8 @@ export class EnvironmentPanel {
   private readonly container: HTMLElement;
 
   private backdrop: HTMLElement | null = null;
+  private bodyEl: HTMLElement | null = null;
+  private pendingScroll = 0;
   private open = false;
   private activeTab: EnvironmentPanelTab = 'hazards';
   private liveTimer = 0;
@@ -42,8 +44,9 @@ export class EnvironmentPanel {
   openPanel(tab: EnvironmentPanelTab = 'hazards'): void {
     this.activeTab = tab;
     this.open = true;
+    this.pendingScroll = 0;
     this.app.events.emit('ui:modal-toggled', { open: true, modalId: 'environment' });
-    this.render();
+    this.render(false);
   }
 
   close(): void {
@@ -51,6 +54,8 @@ export class EnvironmentPanel {
     this.open = false;
     this.backdrop?.remove();
     this.backdrop = null;
+    this.bodyEl = null;
+    this.pendingScroll = 0;
     this.app.events.emit('ui:modal-toggled', { open: false, modalId: null });
   }
 
@@ -75,9 +80,15 @@ export class EnvironmentPanel {
     }
   }
 
-  private render(): void {
+  private render(preserveScroll = true): void {
+    if (preserveScroll && this.bodyEl) {
+      this.pendingScroll = this.bodyEl.scrollTop;
+    } else if (!preserveScroll) {
+      this.pendingScroll = 0;
+    }
     this.backdrop?.remove();
     this.backdrop = null;
+    this.bodyEl = null;
     if (!this.open) return;
 
     const profile = this.app.ui.getLayoutProfile();
@@ -124,7 +135,7 @@ export class EnvironmentPanel {
       b.onclick = () => {
         this.app.audio.playUiClick();
         this.activeTab = id;
-        this.render();
+        this.render(false);
       };
       return b;
     };
@@ -180,6 +191,10 @@ export class EnvironmentPanel {
     backdrop.appendChild(modal);
     this.container.appendChild(backdrop);
     this.backdrop = backdrop;
+    this.bodyEl = body;
+    if (this.pendingScroll > 0) {
+      body.scrollTop = this.pendingScroll;
+    }
   }
 
   private renderHazardsTab(body: HTMLElement, minBtnH: string): void {

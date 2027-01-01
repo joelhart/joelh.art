@@ -18,6 +18,10 @@ export class BuildingPanel {
   private readonly evaluator = new PlacementController();
 
   private backdrop: HTMLElement | null = null;
+  private bodyEl: HTMLElement | null = null;
+  private listColEl: HTMLElement | null = null;
+  private pendingBodyScroll = 0;
+  private pendingListScroll = 0;
   private open = false;
   private activeCategory: BuildingCategory | 'all' = 'all';
   private searchQuery = '';
@@ -35,8 +39,10 @@ export class BuildingPanel {
 
   openPanel(): void {
     this.open = true;
+    this.pendingBodyScroll = 0;
+    this.pendingListScroll = 0;
     this.app.events.emit('ui:modal-toggled', { open: true, modalId: 'building' });
-    this.render();
+    this.render(false);
   }
 
   close(): void {
@@ -44,6 +50,10 @@ export class BuildingPanel {
     this.open = false;
     this.backdrop?.remove();
     this.backdrop = null;
+    this.bodyEl = null;
+    this.listColEl = null;
+    this.pendingBodyScroll = 0;
+    this.pendingListScroll = 0;
     this.app.events.emit('ui:modal-toggled', { open: false, modalId: null });
   }
 
@@ -64,9 +74,18 @@ export class BuildingPanel {
     return this.app.ui.getLayoutProfile();
   }
 
-  private render(): void {
+  private render(preserveScroll = true): void {
+    if (preserveScroll) {
+      if (this.bodyEl) this.pendingBodyScroll = this.bodyEl.scrollTop;
+      if (this.listColEl) this.pendingListScroll = this.listColEl.scrollTop;
+    } else {
+      this.pendingBodyScroll = 0;
+      this.pendingListScroll = 0;
+    }
     this.backdrop?.remove();
     this.backdrop = null;
+    this.bodyEl = null;
+    this.listColEl = null;
     if (!this.open) return;
 
     const player = this.app.getActivePlayer();
@@ -156,7 +175,7 @@ export class BuildingPanel {
       b.onclick = () => {
         this.activeCategory = cat.id;
         this.app.audio.playUiClick();
-        this.render();
+        this.render(false);
       };
       catRow.appendChild(b);
     }
@@ -171,10 +190,6 @@ export class BuildingPanel {
     search.value = this.searchQuery;
     search.className =
       'rounded-md border border-slate-700 bg-[#090c11] px-2.5 py-1.5 text-xs text-slate-100 w-40 sm:w-48';
-    search.oninput = () => {
-      this.searchQuery = search.value;
-      this.render();
-    };
 
     const affordToggle = document.createElement('button');
     affordToggle.type = 'button';
@@ -187,37 +202,12 @@ export class BuildingPanel {
     affordToggle.onclick = () => {
       this.onlyBuildable = !this.onlyBuildable;
       this.app.audio.playUiClick();
-      this.render();
+      this.render(false);
     };
 
     filterRow.append(search, affordToggle);
     controls.append(catRow, filterRow);
     body.appendChild(controls);
-
-    // Filter + evaluate structures
-    const needle = this.searchQuery.trim().toLowerCase();
-    const candidates = getAllBuildingDefinitions()
-      .filter((def) => {
-        if (this.activeCategory !== 'all' && def.category !== this.activeCategory) return false;
-        if (needle) {
-          return (
-            def.name.toLowerCase().includes(needle) ||
-            def.description.toLowerCase().includes(needle) ||
-            def.category.toLowerCase().includes(needle)
-          );
-        }
-        return true;
-      })
-      .map((def) => ({
-        def,
-        afford: this.evaluator.getAffordability(player, def.id, this.app.isUnlimitedResourcesEnabled()),
-      }))
-      .filter((entry) => (!this.onlyBuildable ? true : entry.afford.canAfford))
-      .sort((a, b) => Number(b.afford.canAfford) - Number(a.afford.canAfford));
-
-    if (!candidates.some((c) => c.def.id === this.selectedBuildingId) && candidates.length > 0) {
-      this.selectedBuildingId = candidates[0].def.id;
-    }
 
     const split = document.createElement('div');
     split.className = 'grid grid-cols-1 lg:grid-cols-12 gap-3 items-start';
@@ -225,105 +215,164 @@ export class BuildingPanel {
     const listCol = document.createElement('div');
     listCol.className =
       'lg:col-span-7 rounded-lg border border-slate-800 bg-[#0d1118] p-2 max-h-[54dvh] overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5';
-
-    if (candidates.length === 0) {
-      const empty = document.createElement('div');
-      empty.className = 'col-span-full p-4 text-center text-xs text-slate-400';
-      empty.textContent = 'No structures match the active filter.';
-      listCol.appendChild(empty);
-    } else {
-      for (const { def, afford } of candidates) {
-        listCol.appendChild(this.buildCatalogCard(def, afford.canAfford, afford.itemCount));
-      }
-    }
+    this.listColEl = listCol;
 
     const detailCol = document.createElement('div');
     detailCol.className = 'lg:col-span-5 rounded-lg border border-slate-800 bg-[#0d1118] p-3.5 space-y-3';
-    const selectedDef =
-      getBuildingDef(this.selectedBuildingId) ?? candidates[0]?.def ?? null;
-    if (selectedDef) {
-      this.populateDetailColumn(detailCol, selectedDef, player, minBtnH);
-    }
+
+    const footerHost = document.createElement('div');
+    footerHost.className = 'shrink-0 sticky bottom-0 z-20';
+
+    const updateCatalogView = (keepListScroll = true): void => {
+      const prevScrollTop = keepListScroll
+        ? listCol.isConnected
+          ? listCol.scrollTop
+          : this.pendingListScroll
+        : 0;
+      listCol.replaceChildren();
+      detailCol.replaceChildren();
+      footerHost.replaceChildren();
+
+      const needle = this.searchQuery.trim().toLowerCase();
+      const candidates = getAllBuildingDefinitions()
+        .filter((def) => {
+          if (this.activeCategory !== 'all' && def.category !== this.activeCategory) return false;
+          if (needle) {
+            return (
+              def.name.toLowerCase().includes(needle) ||
+              def.description.toLowerCase().includes(needle) ||
+              def.category.toLowerCase().includes(needle)
+            );
+          }
+          return true;
+        })
+        .map((def) => ({
+          def,
+          afford: this.evaluator.getAffordability(player, def.id, this.app.isUnlimitedResourcesEnabled()),
+        }))
+        .filter((entry) => (!this.onlyBuildable ? true : entry.afford.canAfford))
+        .sort((a, b) => Number(b.afford.canAfford) - Number(a.afford.canAfford));
+
+      if (!candidates.some((c) => c.def.id === this.selectedBuildingId) && candidates.length > 0) {
+        this.selectedBuildingId = candidates[0].def.id;
+      }
+
+      if (candidates.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'col-span-full p-4 text-center text-xs text-slate-400';
+        empty.textContent = 'No structures match the active filter.';
+        listCol.appendChild(empty);
+      } else {
+        for (const { def, afford } of candidates) {
+          listCol.appendChild(this.buildCatalogCard(def, afford.canAfford, afford.itemCount));
+        }
+      }
+
+      const selectedDef =
+        getBuildingDef(this.selectedBuildingId) ?? candidates[0]?.def ?? null;
+      if (selectedDef) {
+        this.populateDetailColumn(detailCol, selectedDef, player, minBtnH);
+
+        const selectedAfford = this.evaluator.getAffordability(
+          player,
+          selectedDef.id,
+          this.app.isUnlimitedResourcesEnabled()
+        );
+        const stickyFooter = document.createElement('div');
+        stickyFooter.className =
+          'flex items-center justify-between gap-3 border-t border-slate-800 px-3 sm:px-4 py-2.5 bg-[#0a0e16] shadow-xl';
+
+        const footLeft = document.createElement('div');
+        footLeft.className = 'flex items-center gap-2.5 min-w-0';
+        const footImg = document.createElement('img');
+        footImg.src = getItemIconDataUrl(selectedDef.id);
+        footImg.alt = selectedDef.name;
+        footImg.className =
+          'w-7 h-7 shrink-0 rounded border border-slate-700 bg-[#090c11] p-0.5 [image-rendering:pixelated]';
+        const footInfo = document.createElement('div');
+        footInfo.className = 'min-w-0';
+        const footName = document.createElement('div');
+        footName.className = 'text-xs font-semibold text-white truncate';
+        footName.textContent = selectedDef.name;
+        const footCost = document.createElement('div');
+        footCost.className = 'text-[10px] text-slate-400 truncate';
+        const reqTechId = this.app.world.research.getRequiredTechForBuilding(selectedDef.id);
+        const isResearchLocked =
+          Boolean(reqTechId) &&
+          !this.app.world.research.isBuildingUnlocked(
+            selectedDef.id,
+            this.app.isUnlimitedResourcesEnabled()
+          );
+        const reqTechName = reqTechId ? (getResearchTechDef(reqTechId)?.name ?? reqTechId) : null;
+
+        footCost.textContent = isResearchLocked
+          ? `Requires tech: ${reqTechName}`
+          : selectedAfford.canAfford
+            ? selectedAfford.itemCount > 0
+              ? `In Inventory (${selectedAfford.itemCount})`
+              : 'Materials Ready'
+            : 'Missing required items';
+        footInfo.append(footName, footCost);
+        footLeft.append(footImg, footInfo);
+
+        const footPlaceBtn = document.createElement('button');
+        footPlaceBtn.type = 'button';
+        footPlaceBtn.dataset.role = 'modal-place-action';
+        footPlaceBtn.className = `${minBtnH} rounded-lg px-4 py-2 text-xs font-bold cursor-pointer whitespace-nowrap shadow-md ${
+          isResearchLocked
+            ? 'border border-purple-500/60 bg-purple-950/60 text-purple-200 hover:bg-purple-900/60'
+            : selectedAfford.canAfford
+              ? 'dw-btn-primary'
+              : 'border border-amber-500/40 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
+        }`;
+        footPlaceBtn.textContent = isResearchLocked
+          ? 'Open Tech Tree'
+          : selectedAfford.canAfford
+            ? `Place ${selectedDef.name}`
+            : 'Preview Placement';
+        footPlaceBtn.onclick = () => {
+          if (isResearchLocked) {
+            this.close();
+            this.app.ui.openTechModal();
+            return;
+          }
+          this.app.startBuildingPlacement(selectedDef.id, 'menu');
+        };
+
+        stickyFooter.append(footLeft, footPlaceBtn);
+        footerHost.appendChild(stickyFooter);
+      }
+
+      if (keepListScroll) {
+        this.pendingListScroll = prevScrollTop;
+        listCol.scrollTop = prevScrollTop;
+      } else {
+        this.pendingListScroll = 0;
+        listCol.scrollTop = 0;
+      }
+    };
+
+    search.oninput = () => {
+      this.searchQuery = search.value;
+      updateCatalogView(false);
+    };
 
     split.append(listCol, detailCol);
     body.appendChild(split);
 
-    modal.append(header, body);
-
-    if (selectedDef) {
-      const selectedAfford = this.evaluator.getAffordability(
-        player,
-        selectedDef.id,
-        this.app.isUnlimitedResourcesEnabled()
-      );
-      const stickyFooter = document.createElement('div');
-      stickyFooter.className =
-        'flex items-center justify-between gap-3 border-t border-slate-800 px-3 sm:px-4 py-2.5 bg-[#0a0e16] shrink-0 sticky bottom-0 z-20 shadow-xl';
-
-      const footLeft = document.createElement('div');
-      footLeft.className = 'flex items-center gap-2.5 min-w-0';
-      const footImg = document.createElement('img');
-      footImg.src = getItemIconDataUrl(selectedDef.id);
-      footImg.alt = selectedDef.name;
-      footImg.className =
-        'w-7 h-7 shrink-0 rounded border border-slate-700 bg-[#090c11] p-0.5 [image-rendering:pixelated]';
-      const footInfo = document.createElement('div');
-      footInfo.className = 'min-w-0';
-      const footName = document.createElement('div');
-      footName.className = 'text-xs font-semibold text-white truncate';
-      footName.textContent = selectedDef.name;
-      const footCost = document.createElement('div');
-      footCost.className = 'text-[10px] text-slate-400 truncate';
-      const reqTechId = this.app.world.research.getRequiredTechForBuilding(selectedDef.id);
-      const isResearchLocked =
-        Boolean(reqTechId) &&
-        !this.app.world.research.isBuildingUnlocked(
-          selectedDef.id,
-          this.app.isUnlimitedResourcesEnabled()
-        );
-      const reqTechName = reqTechId ? (getResearchTechDef(reqTechId)?.name ?? reqTechId) : null;
-
-      footCost.textContent = isResearchLocked
-        ? `Requires tech: ${reqTechName}`
-        : selectedAfford.canAfford
-          ? selectedAfford.itemCount > 0
-            ? `In Inventory (${selectedAfford.itemCount})`
-            : 'Materials Ready'
-          : 'Missing required items';
-      footInfo.append(footName, footCost);
-      footLeft.append(footImg, footInfo);
-
-      const footPlaceBtn = document.createElement('button');
-      footPlaceBtn.type = 'button';
-      footPlaceBtn.dataset.role = 'modal-place-action';
-      footPlaceBtn.className = `${minBtnH} rounded-lg px-4 py-2 text-xs font-bold cursor-pointer whitespace-nowrap shadow-md ${
-        isResearchLocked
-          ? 'border border-purple-500/60 bg-purple-950/60 text-purple-200 hover:bg-purple-900/60'
-          : selectedAfford.canAfford
-            ? 'dw-btn-primary'
-            : 'border border-amber-500/40 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
-      }`;
-      footPlaceBtn.textContent = isResearchLocked
-        ? 'Open Tech Tree'
-        : selectedAfford.canAfford
-          ? `Place ${selectedDef.name}`
-          : 'Preview Placement';
-      footPlaceBtn.onclick = () => {
-        if (isResearchLocked) {
-          this.close();
-          this.app.ui.openTechModal();
-          return;
-        }
-        this.app.startBuildingPlacement(selectedDef.id, 'menu');
-      };
-
-      stickyFooter.append(footLeft, footPlaceBtn);
-      modal.appendChild(stickyFooter);
-    }
+    modal.append(header, body, footerHost);
+    updateCatalogView(true);
 
     backdrop.appendChild(modal);
     this.container.appendChild(backdrop);
     this.backdrop = backdrop;
+    this.bodyEl = body;
+    if (this.pendingBodyScroll > 0) {
+      body.scrollTop = this.pendingBodyScroll;
+    }
+    if (this.pendingListScroll > 0) {
+      listCol.scrollTop = this.pendingListScroll;
+    }
   }
 
   private buildCatalogCard(

@@ -46,6 +46,10 @@ export class InventoryPanel {
   private readonly container: HTMLElement;
 
   private backdrop: HTMLElement | null = null;
+  private bodyEl: HTMLElement | null = null;
+  private craftListEl: HTMLElement | null = null;
+  private pendingBodyScroll = 0;
+  private pendingCraftListScroll = 0;
   private open = false;
   private activeTab: InventoryPanelTab = 'inventory';
   private activeCrateId: string | null = null;
@@ -79,8 +83,10 @@ export class InventoryPanel {
     this.activeCrateId = crateId ?? this.app.getNearbyStorageObject()?.id ?? null;
     this.moveModeActive = false;
     this.feedbackText = null;
+    this.pendingBodyScroll = 0;
+    this.pendingCraftListScroll = 0;
     this.app.events.emit('ui:modal-toggled', { open: true, modalId: 'inventory' });
-    this.render();
+    this.render(false);
   }
 
   close(): void {
@@ -90,6 +96,10 @@ export class InventoryPanel {
     this.dragPayload = null;
     this.backdrop?.remove();
     this.backdrop = null;
+    this.bodyEl = null;
+    this.craftListEl = null;
+    this.pendingBodyScroll = 0;
+    this.pendingCraftListScroll = 0;
     this.app.events.emit('ui:modal-toggled', { open: false, modalId: null });
   }
 
@@ -116,9 +126,18 @@ export class InventoryPanel {
     return this.app.ui.getLayoutProfile();
   }
 
-  private render(): void {
+  private render(preserveScroll = true): void {
+    if (preserveScroll) {
+      if (this.bodyEl) this.pendingBodyScroll = this.bodyEl.scrollTop;
+      if (this.craftListEl) this.pendingCraftListScroll = this.craftListEl.scrollTop;
+    } else {
+      this.pendingBodyScroll = 0;
+      this.pendingCraftListScroll = 0;
+    }
     this.backdrop?.remove();
     this.backdrop = null;
+    this.bodyEl = null;
+    this.craftListEl = null;
     if (!this.open) return;
 
     const player = this.app.getActivePlayer();
@@ -184,7 +203,7 @@ export class InventoryPanel {
         this.activeTab = id;
         this.moveModeActive = false;
         this.feedbackText = null;
-        this.render();
+        this.render(false);
       };
       return b;
     };
@@ -235,6 +254,14 @@ export class InventoryPanel {
     backdrop.appendChild(modal);
     this.container.appendChild(backdrop);
     this.backdrop = backdrop;
+    this.bodyEl = body;
+    if (this.pendingBodyScroll > 0) {
+      body.scrollTop = this.pendingBodyScroll;
+    }
+    const nextCraftList = backdrop.querySelector<HTMLElement>('[data-role="craft-list"]');
+    if (nextCraftList && this.pendingCraftListScroll > 0) {
+      nextCraftList.scrollTop = this.pendingCraftListScroll;
+    }
   }
 
   private buildInventoryAndGearView(
@@ -513,10 +540,6 @@ export class InventoryPanel {
     searchInput.value = this.craftSearch;
     searchInput.className =
       'rounded-md border border-slate-700 bg-[#090c11] px-2.5 py-1.5 text-xs text-slate-100 w-40 sm:w-48';
-    searchInput.oninput = () => {
-      this.craftSearch = searchInput.value;
-      this.render();
-    };
 
     const craftableToggle = document.createElement('button');
     craftableToggle.type = 'button';
@@ -536,33 +559,6 @@ export class InventoryPanel {
     controls.append(catRow, filterGroup);
     body.appendChild(controls);
 
-    // Evaluate all recipes
-    const needle = this.craftSearch.trim().toLowerCase();
-    const evaluated: RecipeEvaluation[] = RECIPE_DEFINITIONS.filter((r) => {
-      if (this.craftCategory !== 'all' && r.category !== this.craftCategory) return false;
-      if (needle) {
-        const outDef = getItemDef(r.output.itemId);
-        const matches =
-          r.name.toLowerCase().includes(needle) ||
-          outDef.name.toLowerCase().includes(needle) ||
-          outDef.description.toLowerCase().includes(needle);
-        if (!matches) return false;
-      }
-      return true;
-    }).map((r) =>
-      CraftingEngine.evaluateRecipe(r, player.inventory, {
-        unlimitedResources: this.app.isUnlimitedResourcesEnabled(),
-      })
-    );
-
-    const visibleEvals = (this.craftOnlyCraftable ? evaluated.filter((e) => e.craftable) : evaluated).sort(
-      (a, b) => Number(b.craftable) - Number(a.craftable)
-    );
-
-    if (!visibleEvals.some((e) => e.recipe.id === this.selectedRecipeId) && visibleEvals.length > 0) {
-      this.selectedRecipeId = visibleEvals[0].recipe.id;
-    }
-
     const split = document.createElement('div');
     split.className = 'grid grid-cols-1 lg:grid-cols-12 gap-3 items-start';
 
@@ -570,191 +566,245 @@ export class InventoryPanel {
     const listCol = document.createElement('div');
     listCol.className =
       'lg:col-span-7 rounded-lg border border-slate-800 bg-[#0d1118] p-2 max-h-[54dvh] overflow-y-auto space-y-1';
-
-    if (visibleEvals.length === 0) {
-      const empty = document.createElement('div');
-      empty.className = 'p-4 text-center text-xs text-slate-400';
-      empty.textContent = 'No matching recipes. Gather Copper, Iron, Coal, Timber, or switch filters.';
-      listCol.appendChild(empty);
-    } else {
-      for (const ev of visibleEvals) {
-        const outDef = getItemDef(ev.recipe.output.itemId);
-        const isSel = ev.recipe.id === this.selectedRecipeId;
-        const row = document.createElement('button');
-        row.type = 'button';
-        row.className = `w-full rounded-md border px-2.5 py-2 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
-          isSel
-            ? 'border-amber-400 bg-amber-500/15'
-            : ev.craftable
-              ? 'border-slate-700 bg-[#121722] hover:border-amber-400/60'
-              : 'border-slate-800/80 bg-[#090c11] opacity-70 hover:opacity-95'
-        }`;
-        row.onclick = () => {
-          this.selectedRecipeId = ev.recipe.id;
-          this.app.audio.playUiClick();
-          this.render();
-        };
-
-        const left = document.createElement('div');
-        left.className = 'flex items-center gap-2.5 min-w-0';
-        const icon = document.createElement('img');
-        icon.src = getItemIconDataUrl(outDef.id);
-        icon.alt = outDef.name;
-        icon.className = 'w-7 h-7 shrink-0 [image-rendering:pixelated]';
-
-        const meta = document.createElement('div');
-        meta.className = 'min-w-0';
-        const nameEl = document.createElement('div');
-        nameEl.className = 'text-xs font-semibold text-white truncate';
-        nameEl.textContent = ev.recipe.name;
-        const ingLine = document.createElement('div');
-        ingLine.className = 'text-[10px] text-slate-400 truncate';
-        ingLine.textContent = ev.ingredients
-          .map((i) => `${i.itemName} ${i.available}/${i.required}`)
-          .join(' · ');
-        meta.append(nameEl, ingLine);
-        left.append(icon, meta);
-
-        const right = document.createElement('span');
-        right.className = `dw-mono text-[10px] font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap ${
-          ev.craftable
-            ? 'border-emerald-500/50 bg-emerald-950/60 text-emerald-300'
-            : 'border-slate-700 bg-slate-900 text-slate-400'
-        }`;
-        right.textContent = ev.craftable ? `Ready ×${ev.maxCraftable}` : 'Locked';
-
-        row.append(left, right);
-        listCol.appendChild(row);
-      }
-    }
+    listCol.dataset.role = 'craft-list';
+    this.craftListEl = listCol;
 
     // Right detail
     const detailCol = document.createElement('div');
     detailCol.className = 'lg:col-span-5 rounded-lg border border-slate-800 bg-[#0d1118] p-3.5 space-y-3';
-    const activeEval =
-      visibleEvals.find((e) => e.recipe.id === this.selectedRecipeId) ?? evaluated[0] ?? null;
 
-    if (!activeEval) {
-      detailCol.textContent = 'Select a recipe to inspect ingredients.';
-    } else {
-      const outDef = getItemDef(activeEval.recipe.output.itemId);
-      const rarity = RARITY_STYLES[outDef.rarity];
+    const updateCraftingResults = (keepListScroll = true): void => {
+      const prevScrollTop = keepListScroll
+        ? listCol.isConnected
+          ? listCol.scrollTop
+          : this.pendingCraftListScroll
+        : 0;
+      listCol.replaceChildren();
+      detailCol.replaceChildren();
 
-      const unlimited = this.app.isUnlimitedResourcesEnabled();
-      const outHead = document.createElement('button');
-      outHead.type = 'button';
-      outHead.title = `Click to inspect all recipes & sources for ${outDef.name}`;
-      outHead.className =
-        'w-full flex items-center gap-3 border-b border-slate-800 pb-2.5 text-left cursor-pointer hover:opacity-90 transition-opacity';
-      const icon = document.createElement('img');
-      icon.src = getItemIconDataUrl(outDef.id);
-      icon.alt = outDef.name;
-      icon.className = 'w-10 h-10 shrink-0 rounded border border-slate-700 bg-[#090c11] p-1 [image-rendering:pixelated]';
-
-      const titles = document.createElement('div');
-      const titleEl = document.createElement('div');
-      titleEl.className = 'text-sm font-semibold text-white underline decoration-slate-600/60 underline-offset-2';
-      titleEl.textContent = `${outDef.name} ×${activeEval.recipe.output.quantity}`;
-      const subEl = document.createElement('div');
-      subEl.className = `text-[11px] ${rarity.text}`;
-      subEl.textContent = `${rarity.label} · ${outDef.category.replace(/_/g, ' ')} · Tap to inspect chain`;
-      titles.append(titleEl, subEl);
-      outHead.append(icon, titles);
-      outHead.onclick = () => {
-        this.app.audio.playUiClick();
-        this.app.ui.openItemRecipeInspector(outDef.id);
-      };
-
-      const desc = document.createElement('p');
-      desc.className = 'text-xs text-slate-300 leading-relaxed';
-      desc.textContent = outDef.description;
-
-      const ingBox = document.createElement('div');
-      ingBox.className = 'space-y-1.5';
-      const ingHdr = document.createElement('div');
-      ingHdr.className = 'text-[11px] font-semibold uppercase tracking-wider text-slate-400';
-      ingHdr.textContent = 'Required Ingredients (Tap to Inspect)';
-      ingBox.appendChild(ingHdr);
-
-      for (const ing of activeEval.ingredients) {
-        const iRow = document.createElement('button');
-        iRow.type = 'button';
-        iRow.title = `Click to inspect recipe for ${ing.itemName}`;
-        iRow.className =
-          'w-full rounded border border-slate-800 hover:border-amber-400/70 bg-[#090c11] hover:bg-slate-900/90 px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs text-left cursor-pointer transition-colors';
-        const iLeft = document.createElement('div');
-        iLeft.className = 'flex items-center gap-2 min-w-0';
-        const iImg = document.createElement('img');
-        iImg.src = getItemIconDataUrl(ing.itemId);
-        iImg.alt = ing.itemName;
-        iImg.className = 'w-5 h-5 [image-rendering:pixelated]';
-        const iName = document.createElement('span');
-        iName.className = ing.satisfied
-          ? 'text-slate-200 truncate underline decoration-slate-600/60 underline-offset-2'
-          : 'text-rose-200 truncate underline decoration-rose-500/50 underline-offset-2';
-        iName.textContent = ing.itemName;
-        iLeft.append(iImg, iName);
-
-        const iQty = document.createElement('span');
-        iQty.className = `dw-mono font-semibold ${ing.satisfied ? 'text-emerald-300' : 'text-rose-400'}`;
-        iQty.textContent = unlimited ? `∞ / ${ing.required}` : `${ing.available} / ${ing.required}`;
-        iRow.append(iLeft, iQty);
-        iRow.onclick = () => {
-          this.app.audio.playUiClick();
-          this.app.ui.openItemRecipeInspector(ing.itemId);
-        };
-        ingBox.appendChild(iRow);
-      }
-
-      if (activeEval.blockedReason) {
-        const warn = document.createElement('div');
-        warn.className =
-          'rounded border border-rose-500/40 bg-rose-950/50 px-2.5 py-1.5 text-[11px] text-rose-200';
-        warn.textContent = activeEval.blockedReason;
-        detailCol.append(outHead, desc, ingBox, warn);
-      } else {
-        detailCol.append(outHead, desc, ingBox);
-      }
-
-      const craftRow = document.createElement('div');
-      craftRow.className = 'flex flex-wrap items-center gap-2 pt-1';
-
-      const makeCraftBtn = (label: string, batch: number, disabled: boolean, primary: boolean): HTMLButtonElement => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.disabled = disabled;
-        b.className = `${minBtnH} rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-          primary ? 'dw-btn-primary' : 'dw-btn-secondary'
-        }`;
-        b.textContent = label;
-        b.onclick = () => {
-          const res = CraftingEngine.craft(activeEval.recipe.id, player.inventory, batch, {
-            unlimitedResources: this.app.isUnlimitedResourcesEnabled(),
-          });
-          if (res.ok) {
-            this.app.audio.playUiConfirm();
-            this.setFeedback(`Crafted ${res.craftedQuantity}× ${outDef.name}`, 'ok');
-            this.app.notifyInventoryChanged();
-          } else {
-            this.setFeedback(res.reason ?? 'Cannot craft recipe.', 'error');
-          }
-          this.render();
-        };
-        return b;
-      };
-
-      craftRow.append(makeCraftBtn('Craft ×1', 1, !activeEval.craftable, true),
-        makeCraftBtn('Craft ×5', 5, activeEval.maxCraftable < 5, false),
-        makeCraftBtn(
-          `Craft Max (${Math.max(1, activeEval.maxCraftable)})`,
-          Math.max(1, activeEval.maxCraftable),
-          !activeEval.craftable || activeEval.maxCraftable < 2,
-          false
-        )
+      // Evaluate all recipes
+      const needle = this.craftSearch.trim().toLowerCase();
+      const evaluated: RecipeEvaluation[] = RECIPE_DEFINITIONS.filter((r) => {
+        if (this.craftCategory !== 'all' && r.category !== this.craftCategory) return false;
+        if (needle) {
+          const outDef = getItemDef(r.output.itemId);
+          const matches =
+            r.name.toLowerCase().includes(needle) ||
+            outDef.name.toLowerCase().includes(needle) ||
+            outDef.description.toLowerCase().includes(needle);
+          if (!matches) return false;
+        }
+        return true;
+      }).map((r) =>
+        CraftingEngine.evaluateRecipe(r, player.inventory, {
+          unlimitedResources: this.app.isUnlimitedResourcesEnabled(),
+        })
       );
-      detailCol.appendChild(craftRow);
-    }
 
+      const visibleEvals = (this.craftOnlyCraftable ? evaluated.filter((e) => e.craftable) : evaluated).sort(
+        (a, b) => Number(b.craftable) - Number(a.craftable)
+      );
+
+      if (!visibleEvals.some((e) => e.recipe.id === this.selectedRecipeId) && visibleEvals.length > 0) {
+        this.selectedRecipeId = visibleEvals[0].recipe.id;
+      }
+
+      if (visibleEvals.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'p-4 text-center text-xs text-slate-400';
+        empty.textContent = 'No matching recipes. Gather Copper, Iron, Coal, Timber, or switch filters.';
+        listCol.appendChild(empty);
+      } else {
+        for (const ev of visibleEvals) {
+          const outDef = getItemDef(ev.recipe.output.itemId);
+          const isSel = ev.recipe.id === this.selectedRecipeId;
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = `w-full rounded-md border px-2.5 py-2 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
+            isSel
+              ? 'border-amber-400 bg-amber-500/15'
+              : ev.craftable
+                ? 'border-slate-700 bg-[#121722] hover:border-amber-400/60'
+                : 'border-slate-800/80 bg-[#090c11] opacity-70 hover:opacity-95'
+          }`;
+          row.onclick = () => {
+            this.selectedRecipeId = ev.recipe.id;
+            this.app.audio.playUiClick();
+            updateCraftingResults();
+          };
+
+          const left = document.createElement('div');
+          left.className = 'flex items-center gap-2.5 min-w-0';
+          const icon = document.createElement('img');
+          icon.src = getItemIconDataUrl(outDef.id);
+          icon.alt = outDef.name;
+          icon.className = 'w-7 h-7 shrink-0 [image-rendering:pixelated]';
+
+          const meta = document.createElement('div');
+          meta.className = 'min-w-0';
+          const nameEl = document.createElement('div');
+          nameEl.className = 'text-xs font-semibold text-white truncate';
+          nameEl.textContent = ev.recipe.name;
+          const ingLine = document.createElement('div');
+          ingLine.className = 'text-[10px] text-slate-400 truncate';
+          ingLine.textContent = ev.ingredients
+            .map((i) => `${i.itemName} ${i.available}/${i.required}`)
+            .join(' · ');
+          meta.append(nameEl, ingLine);
+          left.append(icon, meta);
+
+          const right = document.createElement('span');
+          right.className = `dw-mono text-[10px] font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap ${
+            ev.craftable
+              ? 'border-emerald-500/50 bg-emerald-950/60 text-emerald-300'
+              : 'border-slate-700 bg-slate-900 text-slate-400'
+          }`;
+          right.textContent = ev.craftable ? `Ready ×${ev.maxCraftable}` : 'Locked';
+
+          row.append(left, right);
+          listCol.appendChild(row);
+        }
+      }
+
+      const activeEval =
+        visibleEvals.find((e) => e.recipe.id === this.selectedRecipeId) ?? evaluated[0] ?? null;
+
+      if (!activeEval) {
+        detailCol.textContent = 'Select a recipe to inspect ingredients.';
+      } else {
+        const outDef = getItemDef(activeEval.recipe.output.itemId);
+        const rarity = RARITY_STYLES[outDef.rarity];
+
+        const unlimited = this.app.isUnlimitedResourcesEnabled();
+        const outHead = document.createElement('button');
+        outHead.type = 'button';
+        outHead.title = `Click to inspect all recipes & sources for ${outDef.name}`;
+        outHead.className =
+          'w-full flex items-center gap-3 border-b border-slate-800 pb-2.5 text-left cursor-pointer hover:opacity-90 transition-opacity';
+        const icon = document.createElement('img');
+        icon.src = getItemIconDataUrl(outDef.id);
+        icon.alt = outDef.name;
+        icon.className = 'w-10 h-10 shrink-0 rounded border border-slate-700 bg-[#090c11] p-1 [image-rendering:pixelated]';
+
+        const titles = document.createElement('div');
+        const titleEl = document.createElement('div');
+        titleEl.className = 'text-sm font-semibold text-white underline decoration-slate-600/60 underline-offset-2';
+        titleEl.textContent = `${outDef.name} ×${activeEval.recipe.output.quantity}`;
+        const subEl = document.createElement('div');
+        subEl.className = `text-[11px] ${rarity.text}`;
+        subEl.textContent = `${rarity.label} · ${outDef.category.replace(/_/g, ' ')} · Tap to inspect chain`;
+        titles.append(titleEl, subEl);
+        outHead.append(icon, titles);
+        outHead.onclick = () => {
+          this.app.audio.playUiClick();
+          this.app.ui.openItemRecipeInspector(outDef.id);
+        };
+
+        const desc = document.createElement('p');
+        desc.className = 'text-xs text-slate-300 leading-relaxed';
+        desc.textContent = outDef.description;
+
+        const ingBox = document.createElement('div');
+        ingBox.className = 'space-y-1.5';
+        const ingHdr = document.createElement('div');
+        ingHdr.className = 'text-[11px] font-semibold uppercase tracking-wider text-slate-400';
+        ingHdr.textContent = 'Required Ingredients (Tap to Inspect)';
+        ingBox.appendChild(ingHdr);
+
+        for (const ing of activeEval.ingredients) {
+          const iRow = document.createElement('button');
+          iRow.type = 'button';
+          iRow.title = `Click to inspect recipe for ${ing.itemName}`;
+          iRow.className =
+            'w-full rounded border border-slate-800 hover:border-amber-400/70 bg-[#090c11] hover:bg-slate-900/90 px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs text-left cursor-pointer transition-colors';
+          const iLeft = document.createElement('div');
+          iLeft.className = 'flex items-center gap-2 min-w-0';
+          const iImg = document.createElement('img');
+          iImg.src = getItemIconDataUrl(ing.itemId);
+          iImg.alt = ing.itemName;
+          iImg.className = 'w-5 h-5 [image-rendering:pixelated]';
+          const iName = document.createElement('span');
+          iName.className = ing.satisfied
+            ? 'text-slate-200 truncate underline decoration-slate-600/60 underline-offset-2'
+            : 'text-rose-200 truncate underline decoration-rose-500/50 underline-offset-2';
+          iName.textContent = ing.itemName;
+          iLeft.append(iImg, iName);
+
+          const iQty = document.createElement('span');
+          iQty.className = `dw-mono font-semibold ${ing.satisfied ? 'text-emerald-300' : 'text-rose-400'}`;
+          iQty.textContent = unlimited ? `∞ / ${ing.required}` : `${ing.available} / ${ing.required}`;
+          iRow.append(iLeft, iQty);
+          iRow.onclick = () => {
+            this.app.audio.playUiClick();
+            this.app.ui.openItemRecipeInspector(ing.itemId);
+          };
+          ingBox.appendChild(iRow);
+        }
+
+        if (activeEval.blockedReason) {
+          const warn = document.createElement('div');
+          warn.className =
+            'rounded border border-rose-500/40 bg-rose-950/50 px-2.5 py-1.5 text-[11px] text-rose-200';
+          warn.textContent = activeEval.blockedReason;
+          detailCol.append(outHead, desc, ingBox, warn);
+        } else {
+          detailCol.append(outHead, desc, ingBox);
+        }
+
+        const craftRow = document.createElement('div');
+        craftRow.className = 'flex flex-wrap items-center gap-2 pt-1';
+
+        const makeCraftBtn = (label: string, batch: number, disabled: boolean, primary: boolean): HTMLButtonElement => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.disabled = disabled;
+          b.className = `${minBtnH} rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+            primary ? 'dw-btn-primary' : 'dw-btn-secondary'
+          }`;
+          b.textContent = label;
+          b.onclick = () => {
+            const res = CraftingEngine.craft(activeEval.recipe.id, player.inventory, batch, {
+              unlimitedResources: this.app.isUnlimitedResourcesEnabled(),
+            });
+            if (res.ok) {
+              this.app.audio.playUiConfirm();
+              this.setFeedback(`Crafted ${res.craftedQuantity}× ${outDef.name}`, 'ok');
+              this.app.notifyInventoryChanged();
+            } else {
+              this.setFeedback(res.reason ?? 'Cannot craft recipe.', 'error');
+            }
+            this.render();
+          };
+          return b;
+        };
+
+        craftRow.append(makeCraftBtn('Craft ×1', 1, !activeEval.craftable, true),
+          makeCraftBtn('Craft ×5', 5, activeEval.maxCraftable < 5, false),
+          makeCraftBtn(
+            `Craft Max (${Math.max(1, activeEval.maxCraftable)})`,
+            Math.max(1, activeEval.maxCraftable),
+            !activeEval.craftable || activeEval.maxCraftable < 2,
+            false
+          )
+        );
+        detailCol.appendChild(craftRow);
+      }
+
+      if (keepListScroll) {
+        this.pendingCraftListScroll = prevScrollTop;
+        listCol.scrollTop = prevScrollTop;
+      } else {
+        this.pendingCraftListScroll = 0;
+        listCol.scrollTop = 0;
+      }
+    };
+
+    searchInput.oninput = () => {
+      this.craftSearch = searchInput.value;
+      updateCraftingResults(false);
+    };
+
+    updateCraftingResults(true);
     split.append(listCol, detailCol);
     body.appendChild(split);
   }
@@ -775,7 +825,7 @@ export class InventoryPanel {
       'rounded-md border border-slate-700 bg-[#090c11] px-2.5 py-1 text-xs text-slate-100 w-36 sm:w-44';
     search.oninput = () => {
       this.bagSearch = search.value;
-      this.render();
+      this.updateBagFilterHighlights(player.inventory);
     };
 
     const catSelect = document.createElement('select');
@@ -839,6 +889,19 @@ export class InventoryPanel {
     return new Set(matches.map((m) => m.slotIndex));
   }
 
+  private updateBagFilterHighlights(inventory: InventoryContainer): void {
+    const root = this.backdrop;
+    if (!root) return;
+    const matchSet = this.getBagFilterMatchSet(inventory);
+    const buttons = root.querySelectorAll<HTMLButtonElement>('button[data-bag-slot]');
+    buttons.forEach((btn) => {
+      const idx = Number(btn.dataset.bagSlot);
+      const hasStack = btn.dataset.hasStack === '1';
+      const dimmed = matchSet !== null && hasStack && !matchSet.has(idx);
+      btn.classList.toggle('opacity-30', dimmed);
+    });
+  }
+
   private buildSlotRangeGrid(
     container: InventoryContainer,
     startIndex: number,
@@ -869,6 +932,10 @@ export class InventoryPanel {
 
       const btn = document.createElement('button');
       btn.type = 'button';
+      if (owner.source === 'player') {
+        btn.dataset.bagSlot = String(i);
+        btn.dataset.hasStack = stack ? '1' : '0';
+      }
       const def = stack ? getItemDef(stack.itemId) : null;
       const rarityBorder = def ? RARITY_STYLES[def.rarity].border : 'border-slate-800';
       btn.className = `relative aspect-square min-h-[44px] rounded-md border flex flex-col items-center justify-center p-1 cursor-pointer select-none transition-colors ${
