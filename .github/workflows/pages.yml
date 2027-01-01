@@ -36,7 +36,7 @@ jobs:
         run: |
           rm -rf _site
           mkdir -p _site
-          for item in index.html CNAME .nojekyll manifest.webmanifest sw.js css js icons images games in-progress high-country terraforge deepworks; do
+          for item in index.html CNAME .nojekyll manifest.webmanifest sw.js css js icons images games in-progress high-country terraforge deepworks murder-files; do
             if [ -e "$item" ]; then
               cp -r "$item" _site/
             fi

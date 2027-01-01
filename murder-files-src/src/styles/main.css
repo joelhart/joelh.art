@@ -1,0 +1,124 @@
+@import "tailwindcss";
+
+:root {
+  --mf-bg: #0e0c0a;
+  --mf-bg-deep: #090806;
+  --mf-surface: #171411;
+  --mf-surface-raised: #201c17;
+  --mf-border: #332c24;
+  --mf-border-strong: #4d4235;
+  --mf-ink: #e9e1d3;
+  --mf-ink-muted: #a69986;
+  --mf-ink-dim: #7d7263;
+  --mf-paper: #e8dcc4;
+  --mf-paper-ink: #221d17;
+  --mf-brass: #c8964a;
+  --mf-brass-bright: #dca95c;
+  --mf-crimson: #c24141;
+  --mf-crimson-soft: #962f2f;
+  --mf-sage: #5f8c6e;
+  --mf-font-display: 'Fraunces', Georgia, serif;
+  --mf-font-body: 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
+  --mf-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  background-color: var(--mf-bg);
+  color: var(--mf-ink);
+  font-family: var(--mf-font-body);
+}
+
+.mf-display {
+  font-family: var(--mf-font-display);
+  text-wrap: balance;
+}
+
+.mf-mono {
+  font-family: var(--mf-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle organic film grain overlay — compositor-only pointer-events-none */
+.mf-grain {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  opacity: 0.045;
+  background-image: radial-gradient(rgba(232, 220, 196, 0.7) 0.5px, transparent 0.5px);
+  background-size: 3px 3px;
+}
+
+.mf-desk-glow {
+  background-image:
+    radial-gradient(ellipse 60% 45% at 15% 0%, rgba(200, 150, 74, 0.11), transparent 70%),
+    radial-gradient(ellipse 45% 40% at 90% 100%, rgba(150, 47, 47, 0.08), transparent 70%);
+}
+
+.mf-paper {
+  background-color: var(--mf-paper);
+  color: var(--mf-paper-ink);
+  background-image: linear-gradient(180deg, rgba(255, 252, 244, 0.55) 0%, rgba(220, 204, 173, 0.25) 100%);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.mf-corkboard {
+  background-color: #241b14;
+  background-image:
+    radial-gradient(rgba(166, 128, 86, 0.12) 1px, transparent 1px),
+    radial-gradient(rgba(18, 13, 9, 0.5) 1.2px, transparent 1.2px),
+    radial-gradient(ellipse at 50% 40%, rgba(200, 150, 74, 0.1), transparent 72%);
+  background-size: 14px 14px, 21px 21px, 100% 100%;
+  background-position: 0 0, 7px 9px, 0 0;
+}
+
+.mf-stamp {
+  font-family: var(--mf-font-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  border: 2px solid currentColor;
+  transform: rotate(-4deg);
+}
+
+.mf-safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.mf-safe-top {
+  padding-top: max(0px, env(safe-area-inset-top));
+}
+
+.mf-text-lg {
+  font-size: 1.0625rem;
+}
+
+.mf-high-contrast .mf-surface-card {
+  background-color: #1c1814;
+  border-color: #5a4e3e;
+}
+
+.mf-high-contrast .mf-muted {
+  color: #cabfa9;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--mf-brass);
+  outline-offset: 2px;
+}
